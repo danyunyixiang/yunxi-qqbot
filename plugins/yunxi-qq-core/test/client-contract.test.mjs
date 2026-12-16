@@ -441,6 +441,20 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
             runCount: 0,
             misfireReason: null,
           },
+          {
+            id: 'sched-old',
+            scope: 'private',
+            peerId: '10002',
+            label: '已取消旧任务',
+            kind: 'once',
+            mode: 'text',
+            prompt: '测试清理',
+            status: 'cancelled',
+            nextRunAt: '2026-12-16T00:00:00Z',
+            lastRunAt: null,
+            runCount: 0,
+            misfireReason: null,
+          },
         ],
       });
     }
@@ -482,7 +496,10 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
       return json({ ok: true, connected: true, wsUrl: 'ws://127.0.0.1:3001' });
     }
     if (method === 'DELETE' && url === '/api/yunxi-qq-core/schedules/sched-1') {
-      return json({ ok: true, id: 'sched-1' });
+      return json({ ok: true, id: 'sched-1', removed: false });
+    }
+    if (method === 'DELETE' && url === '/api/yunxi-qq-core/schedules/sched-old?purge=1') {
+      return json({ ok: true, id: 'sched-old', removed: true });
     }
     if (method === 'POST' && url === '/api/yunxi-qq-core/schedules') {
       return json({ ok: true, schedule: { id: 'sched-2', ...parsedBody, status: 'active' } }, 201);
@@ -567,12 +584,19 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
   await reconBtn.props.onClick();
   assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/reconnect'));
 
-  // Trigger schedule cancel/delete
+  // Trigger schedule cancel/delete on active schedule AND permanent purge on cancelled schedule
   const delBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('取消任务'))[0];
   assert.ok(delBtn);
   await delBtn.props.onClick();
   await flushMicrotasks();
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-1'));
+
+  const purgeBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('彻底清除'))[0];
+  assert.ok(purgeBtn, 'Cancelled schedules must show an enabled 彻底清除 button');
+  assert.equal(Boolean(purgeBtn.props.disabled), false);
+  await purgeBtn.props.onClick();
+  await flushMicrotasks();
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-old?purge=1'));
 
   // Open schedule create form and submit new schedule
   const openCreateBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新建定时任务'))[0];

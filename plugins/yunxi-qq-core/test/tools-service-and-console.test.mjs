@@ -401,7 +401,40 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
       headers: sameOriginHeaders,
     })
     assert.equal(delSchRes.statusCode, 200)
+    assert.equal(delSchRes.json().removed, false)
     assert.equal(delSchRes.json().schedule.status, 'cancelled')
+
+    // Second DELETE on already-cancelled schedule permanently removes it from memory & schedules.json
+    const purgeInactiveRes = await callApi({
+      method: 'DELETE',
+      url: `/api/yunxi-qq-core/schedules/${schId}`,
+      headers: sameOriginHeaders,
+    })
+    assert.equal(purgeInactiveRes.statusCode, 200)
+    assert.equal(purgeInactiveRes.json().removed, true)
+    assert.equal((await callApi({ method: 'GET', url: '/api/yunxi-qq-core/schedules' })).json().schedules.length, 0)
+    const diskAfterPurge1 = JSON.parse(readFileSync(join(dir, 'state', 'schedules.json'), 'utf8'))
+    assert.equal(diskAfterPurge1.schedules.length, 0)
+
+    // Direct ?purge=1 on an active schedule permanently removes it in one call
+    const createSch2Res = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/schedules',
+      headers: sameOriginHeaders,
+      body: { scope: 'private', peerId: '10001', kind: 'once', delayMinutes: 30, mode: 'text', prompt: '临时测试' },
+    })
+    assert.equal(createSch2Res.statusCode, 201)
+    const schId2 = createSch2Res.json().schedule.id
+    const directPurgeRes = await callApi({
+      method: 'DELETE',
+      url: `/api/yunxi-qq-core/schedules/${schId2}?purge=1`,
+      headers: sameOriginHeaders,
+    })
+    assert.equal(directPurgeRes.statusCode, 200)
+    assert.equal(directPurgeRes.json().removed, true)
+    assert.equal((await callApi({ method: 'GET', url: '/api/yunxi-qq-core/schedules' })).json().schedules.length, 0)
+    const diskAfterPurge2 = JSON.parse(readFileSync(join(dir, 'state', 'schedules.json'), 'utf8'))
+    assert.equal(diskAfterPurge2.schedules.length, 0)
 
     // 9) Sessions list + reset endpoint
     const resetRes = await callApi({

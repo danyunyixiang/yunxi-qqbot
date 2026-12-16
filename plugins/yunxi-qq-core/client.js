@@ -497,11 +497,19 @@ window.__ModuleLoader__.load({
       };
 
       const handleDeleteSchedule = async (sched) => {
+        const isInactive = sched.status !== 'active';
         setBusyKey('sched-del:' + sched.id);
         setFeedback(null);
         try {
-          await apiDelete('/schedules/' + encodeURIComponent(sched.id));
-          setFeedback({ tone: 'ok', text: '已取消/删除定时任务 ' + sched.id + '。' });
+          const suffix = isInactive ? '?purge=1' : '';
+          const res = await apiDelete('/schedules/' + encodeURIComponent(sched.id) + suffix);
+          const removed = Boolean(res && res.removed) || isInactive;
+          setFeedback({
+            tone: 'ok',
+            text: removed
+              ? '已彻底删除定时任务 ' + sched.id + '。'
+              : '已取消定时任务 ' + sched.id + '（再次点击可彻底清除记录）。',
+          });
           await loadAll(true);
         } catch (err) {
           setFeedback({ tone: 'err', text: '删除定时任务失败：' + String(err.message || err) });
@@ -961,9 +969,9 @@ window.__ModuleLoader__.load({
                       h('button', {
                         type: 'button',
                         className: 'yqc-btn yqc-btn-sm yqc-btn-danger',
-                        disabled: deleting || sc.status === 'cancelled',
+                        disabled: deleting,
                         onClick: () => handleDeleteSchedule(sc),
-                      }, deleting ? '处理中...' : (sc.status === 'cancelled' ? '已取消' : '取消任务'))),
+                      }, deleting ? '处理中...' : (sc.status === 'active' ? '取消任务' : '彻底清除'))),
                     h('div', null, String(sc.prompt || '')),
                     h('div', { className: 'yqc-row' },
                       h('span', { className: 'yqc-hint yqc-mono' }, 'ID: ' + sc.id),

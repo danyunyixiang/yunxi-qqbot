@@ -450,6 +450,12 @@ export function createScheduleEngine({
       .sort((a, b) => (a.nextRunAt || 0) - (b.nextRunAt || 0))
   }
 
+  function get(id) {
+    const targetId = String(id ?? '').trim()
+    const sch = state.schedules.find((s) => s.id === targetId)
+    return sch ? { ...sch } : null
+  }
+
   function cancel(id, context = {}) {
     const targetId = String(id ?? '').trim()
     const sch = state.schedules.find((s) => s.id === targetId)
@@ -468,6 +474,28 @@ export function createScheduleEngine({
     sch.status = 'cancelled'
     persist()
     logger?.info?.(`[yunxi-qq-core] Cancelled schedule ${sch.id} for ${sch.scope}:${sch.peerId}`)
+    return { ...sch }
+  }
+
+  function remove(id, context = {}) {
+    const targetId = String(id ?? '').trim()
+    const idx = state.schedules.findIndex((s) => s.id === targetId)
+    if (idx < 0) return null
+    const sch = state.schedules[idx]
+
+    assertPermission({
+      scope: sch.scope,
+      peerId: sch.peerId,
+      callerScope: context.callerScope ?? sch.scope,
+      callerPeerId: context.callerPeerId ?? sch.peerId,
+      callerUserId: context.callerUserId ?? '',
+      callerUserIds: context.callerUserIds ?? null,
+      isConsole: Boolean(context.isConsole),
+    })
+
+    state.schedules.splice(idx, 1)
+    persist()
+    logger?.info?.(`[yunxi-qq-core] Removed schedule ${sch.id} for ${sch.scope}:${sch.peerId}`)
     return { ...sch }
   }
 
@@ -585,8 +613,10 @@ export function createScheduleEngine({
     tick,
     reconcileOnStartup,
     create,
+    get,
     list,
     cancel,
+    remove,
     getLimits,
     activeCount() {
       return state.schedules.filter((s) => s.status === 'active').length

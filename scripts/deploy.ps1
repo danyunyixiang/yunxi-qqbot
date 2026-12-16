@@ -203,6 +203,24 @@ if ($SkipInstall) {
     }
 }
 
+# Safely unbind orphaned legacy plugin junctions in profile node_modules (NEVER -Recurse so legacy sources stay intact)
+$profileNmDir = Join-Path $profileDir 'node_modules'
+foreach ($legacyPkg in @('dsh-qq-media', 'dsh-qq-onebot')) {
+    $legacyLink = Join-Path $profileNmDir $legacyPkg
+    if (Test-Path -LiteralPath $legacyLink) {
+        $legacyItem = Get-Item -LiteralPath $legacyLink -Force
+        $isLegacyReparse = (($legacyItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+        if ($isLegacyReparse) {
+            if ($DryRun) {
+                Write-StepLog -Tag 'DRY-RUN' -Message "Would safely unbind orphaned legacy junction: $legacyLink" -Color DarkCyan
+            } else {
+                [System.IO.Directory]::Delete($legacyLink, $false)
+                Write-StepLog -Tag 'UNBIND' -Message "Safely unbound orphaned legacy junction: $legacyLink (source directory preserved)" -Color Yellow
+            }
+        }
+    }
+}
+
 # ── 3. ComfyUI incremental workflow upsert & managed skill sync ──
 Write-StepLog -Tag 'STEP 3' -Message 'Syncing ComfyUI managed workflows and skills (non-destructive upsert)' -Color Cyan
 if ($SkipComfyUi) {

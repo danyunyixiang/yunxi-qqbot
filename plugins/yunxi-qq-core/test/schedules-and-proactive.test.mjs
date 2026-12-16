@@ -195,6 +195,24 @@ test('ScheduleEngine: atomic persistence, misfire expiry vs grace window, recurr
     const persisted = JSON.parse(readFileSync(filePath, 'utf8'))
     assert.equal(persisted.version, 1)
     assert.ok(persisted.schedules.some((s) => s.id === grpSch.id))
+
+    // Non-owner CANNOT remove group schedule; owner/console CAN permanently purge from memory & disk
+    assert.throws(
+      () =>
+        engine.remove(grpSch.id, {
+          callerScope: 'group',
+          callerPeerId: '20001',
+          callerUserId: '10002',
+          isConsole: false,
+        }),
+      /仅限白名单主人/,
+    )
+    const removed = engine.remove(grpSch.id, { isConsole: true })
+    assert.equal(removed.id, grpSch.id)
+    assert.equal(engine.get(grpSch.id), null)
+    assert.equal(engine.list({ includeInactive: true }).some((s) => s.id === grpSch.id), false)
+    const persistedAfterRemove = JSON.parse(readFileSync(filePath, 'utf8'))
+    assert.equal(persistedAfterRemove.schedules.some((s) => s.id === grpSch.id), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

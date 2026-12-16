@@ -258,7 +258,7 @@ export function createConsoleApiHandler({
         }
       }
 
-      // DELETE /api/yunxi-qq-core/schedules/:id  (or ?id=... or body { id })
+      // DELETE /api/yunxi-qq-core/schedules/:id  (or ?id=... or body { id }; ?purge=1|true or inactive -> permanent remove)
       if (
         method === 'DELETE' &&
         (fullPath === `${ROUTE_PREFIX}/schedules` || fullPath.startsWith(`${ROUTE_PREFIX}/schedules/`))
@@ -272,11 +272,27 @@ export function createConsoleApiHandler({
         if (!targetId) {
           return sendJson(res, 400, { ok: false, error: 'Schedule id is required' })
         }
+        const purgeRaw = String(searchParams.get('purge') ?? '').trim().toLowerCase()
+        const wantsPurge = purgeRaw === '1' || purgeRaw === 'true' || body?.purge === true
+        const existing =
+          schedules?.get?.(targetId) ??
+          schedules?.list?.({ includeInactive: true })?.find((s) => s.id === targetId) ??
+          null
+        if (!existing) {
+          return sendJson(res, 404, { ok: false, error: `Schedule not found: ${targetId}` })
+        }
+        if (wantsPurge || existing.status !== 'active') {
+          const removed = schedules.remove(targetId, { isConsole: true })
+          if (!removed) {
+            return sendJson(res, 404, { ok: false, error: `Schedule not found: ${targetId}` })
+          }
+          return sendJson(res, 200, { ok: true, id: targetId, removed: true, schedule: removed })
+        }
         const cancelled = schedules.cancel(targetId, { isConsole: true })
         if (!cancelled) {
           return sendJson(res, 404, { ok: false, error: `Schedule not found: ${targetId}` })
         }
-        return sendJson(res, 200, { ok: true, id: targetId, schedule: cancelled })
+        return sendJson(res, 200, { ok: true, id: targetId, removed: false, schedule: cancelled })
       }
 
       // GET /api/yunxi-qq-core/overrides
