@@ -1,6 +1,6 @@
 {
   "name": "yunxi-qqbot",
-  "version": "3.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "DSH QQ chat bot workspace: self-hosted yunxi-qq-core & yunxi-qq-media plugins, cold-architecture templates, media assets, and engineering scripts.",
