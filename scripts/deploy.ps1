@@ -477,13 +477,24 @@ foreach ($ln in $launchers) {
     $batContent = @(
         '@echo off'
         'chcp 65001 >nul'
+        'setlocal'
         'where pwsh >nul 2>nul'
         'if %errorlevel%==0 ('
         "  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" %*"
         ') else ('
         "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" %*"
         ')'
-        'pause'
+        'set "EXIT_CODE=%errorlevel%"'
+        'if not "%EXIT_CODE%"=="0" ('
+        '  echo.'
+        '  echo [ERROR] Script exited with code %EXIT_CODE%. Inspect the output above.'
+        '  pause'
+        '  exit /b %EXIT_CODE%'
+        ')'
+        'echo.'
+        'echo [OK] Done. Window will close in 5 seconds...'
+        'timeout /t 5 /nobreak >nul'
+        'exit /b 0'
         ''
     ) -join "`n"
     Write-TargetOrPreview -LivePath (Join-Path $runtimeRoot $ln.FileName) -PreviewRelPath ("launchers\{0}" -f $ln.FileName) -Content $batContent -UseCrLf
