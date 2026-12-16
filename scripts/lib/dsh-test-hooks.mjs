@@ -114,7 +114,10 @@ export class Context {
       if (!required.every((dep) => this._services.has(dep))) return;
       child = new Context(this);
       for (const dep of required) {
-        child[dep] = this._services.get(dep);
+        const svc = this._services.get(dep);
+        // Mirror real Cordis v4 Service[symbols.extend]: prototype-delegated object
+        // so tests catch JS private fields on Service subclasses!
+        child[dep] = svc instanceof Service ? Object.assign(Object.create(svc), { ctx: child }) : svc;
       }
       callback(child);
     };
@@ -280,7 +283,7 @@ function makeNode(type, extra = {}) {
   return apply;
 }
 
-export const Schema = {
+const Schema = {
   object: (dict = {}) => makeNode('object', { dict }),
   string: () => makeNode('string'),
   number: () => makeNode('number'),
@@ -296,7 +299,6 @@ export const Schema = {
   any: () => makeNode('any'),
 };
 
-export const z = Schema;
 export default Schema;
 `,
   ],

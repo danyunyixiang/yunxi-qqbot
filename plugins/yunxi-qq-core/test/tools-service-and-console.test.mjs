@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import {
   checkWhitelistConsistency,
@@ -756,5 +757,136 @@ test('Group schedule ownerIds guard rejects mixed non-owner + owner coalesced me
     ctx.dispose()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Real-host regression: YunxiQqService works via Cordis v4 Object.create(service) child delegation (no #private TypeError)', async () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    const fakeAdapter = new EventEmitter()
+    fakeAdapter.connected = true
+    fakeAdapter.url = 'ws://127.0.0.1:3001'
+    fakeAdapter.telemetry = {
+      connected: true,
+      wsUrl: 'ws://127.0.0.1:3001',
+      connectedSince: Date.now(),
+      lastDisconnectAt: null,
+      lastError: '',
+      reconnectAttempts: 0,
+    }
+    fakeAdapter.start = () => {}
+    fakeAdapter.stop = () => {}
+    fakeAdapter.reconnect = () => {}
+    fakeAdapter.sendImage = async () => ({ messageId: 888 })
+    fakeAdapter.sendText = async () => ({ messageId: 889 })
+    fakeAdapter.sendVoice = async () => ({ messageId: 890 })
+
+    ctx.provide('agents', {
+      async create() {
+        return { agent: { session: { header: { id: 'svc-sess' } }, followup() {}, whenIdle: async () => {} }, dispose() {} }
+      },
+    })
+
+    let injectedSvc = null
+    ctx.inject(['yunxiQq'], (sub) => {
+      injectedSvc = sub.yunxiQq
+    })
+
+    apply(ctx, {
+      selfId: '90001',
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      __testAdapter: fakeAdapter,
+      __skipAutoConnect: true,
+    })
+
+    assert.ok(injectedSvc, 'yunxiQq service should be injected into sibling plugin context')
+    // Explicitly test prototype delegation just like real Cordis v4 Service[symbols.extend]
+    const extended = Object.assign(Object.create(injectedSvc), { ctx })
+    assert.equal(extended.isConnected(), true)
+    assert.equal(extended.getStatus().selfId, '90001')
+    assert.equal(extended.getImageRateConfig().privateUnlimited, true)
+    assert.equal(extended.checkImageRateLimit('private').allowed, true)
+    const sendRes = await extended.sendImage({ scope: 'private', peerId: '10001' }, '/tmp/pic.png')
+    assert.equal(sendRes.ok, true)
+
+    ctx.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Real-host regression: checkWhitelistConsistency normalizes full Windows workspace paths against workspaceRoot', () => {
+  const wsRoot = 'X:\\demo-bot\\workspace'
+  const okRes = checkWhitelistConsistency({
+    config: {
+      workspaceRoot: wsRoot,
+      privateAllow: ['10001'],
+      groupAllow: ['20001'],
+      mnemeHardWallWorkspaces: [`${wsRoot}\\私聊_10001`, `${wsRoot}\\群_20001`],
+    },
+  })
+  assert.equal(okRes.checked, true)
+  assert.equal(okRes.consistent, true)
+  assert.equal(okRes.needsCaptureDeploy, false)
+  assert.deepEqual(okRes.missingInMneme, [])
+  assert.deepEqual(okRes.extraInMneme, [])
+
+  // Wrong workspace root must still be flagged as drift!
+  const wrongRootRes = checkWhitelistConsistency({
+    config: {
+      workspaceRoot: wsRoot,
+      privateAllow: ['10001'],
+      groupAllow: [],
+      mnemeHardWallWorkspaces: ['Y:\\other-bot\\workspace\\私聊_10001'],
+    },
+  })
+  assert.equal(wrongRootRes.consistent, false)
+  assert.deepEqual(wrongRootRes.missingInMneme, ['私聊_10001'])
+  assert.deepEqual(wrongRootRes.extraInMneme, ['Y:\\other-bot\\workspace\\私聊_10001'])
+})
+
+test('Real-host regression: every @deepseek-ai/* import in yunxi-qq-core src/ is declared in peerDependencies (and never dependencies)', () => {
+  const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url))
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url))
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const peers = new Set(Object.keys(pkg.peerDependencies ?? {}))
+  const deps = new Set([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.devDependencies ?? {}),
+  ])
+
+  const jsFiles = []
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name)
+      if (ent.isDirectory()) walk(full)
+      else if (ent.name.endsWith('.js')) jsFiles.push(full)
+    }
+  }
+  walk(srcRoot)
+  assert.ok(jsFiles.length >= 10)
+
+  const importRe = /from\s+['"](@deepseek-ai\/[^'"]+)['"]/g
+  for (const file of jsFiles) {
+    const text = readFileSync(file, 'utf8')
+    assert.doesNotMatch(
+      text,
+      /import\s*\{[^}]*\bSchema\b[^}]*\}\s*from\s*['"]@deepseek-ai\/schemastery['"]/,
+      `${file} must use default import for @deepseek-ai/schemastery (real DSHTavern exports default only)`,
+    )
+    for (const m of text.matchAll(importRe)) {
+      const specifier = m[1]
+      assert.ok(
+        peers.has(specifier),
+        `${file} imports "${specifier}" which MUST be listed in package.json peerDependencies for DSH runtime interception`,
+      )
+      assert.equal(
+        deps.has(specifier),
+        false,
+        `Forbidden Dual-Package Hazard: "${specifier}" must not be in dependencies/devDependencies`,
+      )
+    }
   }
 })

@@ -681,11 +681,20 @@ test('Cordis v4 ForkScope disposal & tampered disk fishApiKeyEnv defense-in-dept
   }
 });
 
-test('Static hygiene guard: zero hardcoded drive paths, deprecated tools, shell:true, or wildcard CORS in src/', async () => {
+test('Static hygiene guard: zero hardcoded drive paths, deprecated tools, shell:true, wildcard CORS, and full @deepseek-ai/* peerDependencies coverage', async () => {
+  const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url));
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8'));
+  const peers = new Set(Object.keys(pkg.peerDependencies ?? {}));
+  const deps = new Set([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.devDependencies ?? {}),
+  ]);
+
   const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
   const files = (await readdir(srcDir)).filter((f) => f.endsWith('.js'));
   assert.ok(files.length >= 6);
 
+  const importRe = /from\s+['"](@deepseek-ai\/[^'"]+)['"]/g;
   for (const f of files) {
     const text = await readFile(join(srcDir, f), 'utf8');
     assert.doesNotMatch(
@@ -697,5 +706,18 @@ test('Static hygiene guard: zero hardcoded drive paths, deprecated tools, shell:
     assert.doesNotMatch(text, /shell\s*:\s*true/, `${f} must never invoke shell: true`);
     assert.doesNotMatch(text, /Access-Control-Allow-Origin/i, `${f} must never set wildcard CORS header`);
     assert.doesNotMatch(text, /dsh-qq[\\/]settings\.json/, `${f} must not touch legacy dsh-qq/settings.json`);
+    assert.doesNotMatch(
+      text,
+      /import\s*\{[^}]*\b(Schema|z)\b[^}]*\}\s*from\s*['"]@deepseek-ai\/schemastery['"]/,
+      `${f} must use default import for @deepseek-ai/schemastery`,
+    );
+    for (const m of text.matchAll(importRe)) {
+      const specifier = m[1];
+      assert.ok(
+        peers.has(specifier),
+        `${f} imports "${specifier}" which MUST be declared in package.json peerDependencies`,
+      );
+      assert.equal(deps.has(specifier), false, `"${specifier}" must not be in dependencies/devDependencies`);
+    }
   }
 });

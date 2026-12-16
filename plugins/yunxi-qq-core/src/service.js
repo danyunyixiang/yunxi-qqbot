@@ -1,47 +1,55 @@
 import { Service } from '@deepseek-ai/cordis'
 
+// Use a Symbol property (NEVER JS `#private` fields!) because Cordis v4
+// binds injected services onto child contexts via `Object.create(service)`,
+// which inherits prototype/symbol properties but throws TypeError on `#private`.
+const IMPL = Symbol('yunxiQqImpl')
+
 /**
  * Cordis v4 Service exposed as `ctx.yunxiQq` for sibling plugins (e.g. `yunxi-qq-media`).
  * Keeps cross-plugin coupling strictly to this clean in-process contract with zero file polling.
  */
 export class YunxiQqService extends Service {
-  #impl
-
   constructor(ctx, impl) {
     super(ctx, 'yunxiQq', true)
-    this.#impl = impl
+    Object.defineProperty(this, IMPL, {
+      value: impl,
+      enumerable: false,
+      configurable: false,
+      writable: false,
+    })
   }
 
   isConnected() {
-    return this.#impl.isConnected()
+    return this[IMPL].isConnected()
   }
 
   getStatus() {
-    return this.#impl.getStatus()
+    return this[IMPL].getStatus()
   }
 
   getActiveTurnContext(exec = null) {
-    return this.#impl.getActiveTurnContext(exec)
+    return this[IMPL].getActiveTurnContext(exec)
   }
 
   getImageRateConfig() {
-    return this.#impl.getImageRateConfig()
+    return this[IMPL].getImageRateConfig()
   }
 
   checkImageRateLimit(target = undefined) {
-    return this.#impl.checkImageRateLimit(target)
+    return this[IMPL].checkImageRateLimit(target)
   }
 
   sendImage(target, filePath, opts = {}) {
-    return this.#impl.sendImage(target, filePath, opts)
+    return this[IMPL].sendImage(target, filePath, opts)
   }
 
   sendVoice(target, filePath, opts = {}) {
-    return this.#impl.sendVoice(target, filePath, opts)
+    return this[IMPL].sendVoice(target, filePath, opts)
   }
 
   sendText(target, text, opts = {}) {
-    return this.#impl.sendText(target, text, opts)
+    return this[IMPL].sendText(target, text, opts)
   }
 }
 

@@ -69,3 +69,27 @@ test('dsh-test-loader resolves dsh-llm and dsh-tools shims', () => {
   });
   assert.equal(tool.name, 'qq_send');
 });
+
+test('dsh-test-loader mirrors real DSHTavern ESM exports and Cordis v4 Service prototype delegation', async () => {
+  const schemasteryNs = await import('@deepseek-ai/schemastery');
+  assert.deepEqual(Object.keys(schemasteryNs), ['default']);
+
+  const ctx = new Context();
+  class PrivateFieldService extends Service {
+    #secret = 'boom';
+    constructor(c) {
+      super(c, 'privSvc', true);
+    }
+    readSecret() {
+      return this.#secret;
+    }
+  }
+  let injected = null;
+  ctx.inject(['privSvc'], (sub) => {
+    injected = sub.privSvc;
+  });
+  new PrivateFieldService(ctx);
+  assert.ok(injected);
+  assert.throws(() => injected.readSecret(), TypeError);
+  ctx.dispose();
+});

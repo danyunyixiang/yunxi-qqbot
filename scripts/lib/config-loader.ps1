@@ -55,7 +55,7 @@ function Write-AtomicText {
         for ($attempt = 0; ; $attempt++) {
             try {
                 if ([System.IO.File]::Exists($fullPath)) {
-                    [System.IO.File]::Replace($tmpPath, $fullPath, $null)
+                    [System.IO.File]::Replace($tmpPath, $fullPath, [NullString]::Value)
                 } else {
                     [System.IO.File]::Move($tmpPath, $fullPath)
                 }

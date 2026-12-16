@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Schema } from '@deepseek-ai/schemastery'
+import Schema from '@deepseek-ai/schemastery'
 import { readJsonSafeSync, writeJsonAtomicSync } from './atomic-fs.js'
 
 /**
@@ -492,6 +492,32 @@ export function parseMnemeHardWallFromYaml(yamlText) {
   return inList ? found : null
 }
 
+function normalizePathForCompare(p) {
+  return String(p ?? '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '')
+    .toLowerCase()
+}
+
+function normalizeConfiguredWorkspaceEntry(entry, workspaceRoot) {
+  const raw = String(entry ?? '').trim().replace(/[\\/]+$/, '')
+  if (!raw) return ''
+  const sepIdx = Math.max(raw.lastIndexOf('\\'), raw.lastIndexOf('/'))
+  if (sepIdx < 0) return raw
+
+  const parent = raw.slice(0, sepIdx)
+  const leaf = raw.slice(sepIdx + 1)
+  if (!leaf) return raw
+
+  const normRoot = normalizePathForCompare(workspaceRoot)
+  if (!normRoot) return leaf
+  if (normalizePathForCompare(parent) === normRoot) {
+    return leaf
+  }
+  return raw
+}
+
 /**
  * Checks whether current hot privateAllow/groupAllow matches dsh-mneme's
  * cold-layer scopeHardWallWorkspaces so the Settings Console can warn when
@@ -568,7 +594,11 @@ export function checkWhitelistConsistency({ config, ctx = null, profilePatchPath
     }
   }
 
-  const configuredSet = new Set(configuredWorkspaces)
+  const workspaceRoot = String(config?.workspaceRoot ?? '').trim()
+  const normalizedConfigured = configuredWorkspaces
+    .map((entry) => normalizeConfiguredWorkspaceEntry(entry, workspaceRoot))
+    .filter(Boolean)
+  const configuredSet = new Set(normalizedConfigured)
   const missingInMneme = expectedWorkspaces.filter((w) => !configuredSet.has(w))
   const extraInMneme = [...configuredSet].filter((w) => !expectedSet.has(w)).sort()
   const consistent = missingInMneme.length === 0 && extraInMneme.length === 0
