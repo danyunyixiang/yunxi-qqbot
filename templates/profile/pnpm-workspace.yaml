@@ -1,0 +1,17 @@
+packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+allowBuilds:
+  node-llama-cpp: true
+  node-pty: true
+  koffi: true
+  protobufjs: true
+  '@google/genai': true
+  '@deepseek-ai/dsh-subprocess-local': true
+supportedArchitectures:
+  os:
+    - win32
+  cpu:
+    - x64

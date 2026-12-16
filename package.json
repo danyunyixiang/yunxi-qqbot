@@ -1,0 +1,17 @@
+{
+  "name": "yunxi-qqbot",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH QQ chat bot workspace: self-hosted yunxi-qq-core & yunxi-qq-media plugins, cold-architecture templates, media assets, and engineering scripts.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-plugins.ps1",
+    "doctor": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/doctor.ps1",
+    "deploy:dry": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -DryRun",
+    "capture": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/capture.ps1",
+    "backup": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/backup-state.ps1"
+  }
+}

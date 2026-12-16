@@ -1,0 +1,26 @@
+# Local machine pointer & secrets (never commit)
+.robot-local.json
+.env.local
+.env.*.local
+
+# Dependencies & build/pack artifacts
+node_modules/
+*.tgz
+pnpm-lock.yaml
+
+# Temporary files & OS artifacts
+tmp/
+*.tmp
+*.bak
+*.log
+.DS_Store
+Thumbs.db
+
+# Large local ML weights & Python venvs under anima-tagger
+# Note: assets/skills/anima-tagger/models/t5_tokenizer/ MUST remain tracked!
+assets/skills/anima-tagger/models/pixai-tagger-*
+assets/skills/anima-tagger/.venv*
+assets/skills/anima-tagger/**/__pycache__/
+*.pyc
+!assets/skills/anima-tagger/models/t5_tokenizer/
+!assets/skills/anima-tagger/models/t5_tokenizer/**

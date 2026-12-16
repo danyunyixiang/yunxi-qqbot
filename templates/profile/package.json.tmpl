@@ -1,0 +1,33 @@
+{
+  "name": "dsh-profile-${{PROFILE_NAME}}",
+  "private": true,
+  "dependencies": {
+    "@modusensus/dsh-mneme": "${{MNEME_DEPENDENCY_SPEC}}",
+    "dsh-agent-persona": "${{PINNED_DSH_AGENT_PERSONA}}",
+    "dsh-comfyui": "${{PINNED_DSH_COMFYUI}}",
+    "dsh-context": "${{PINNED_DSH_CONTEXT}}",
+    "dsh-delete-turn": "${{PINNED_DSH_DELETE_TURN}}",
+    "yunxi-qq-core": "link:${{MAIN_REPO_ROOT_POSIX}}/plugins/yunxi-qq-core",
+    "yunxi-qq-media": "link:${{MAIN_REPO_ROOT_POSIX}}/plugins/yunxi-qq-media"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "yunxi-qq-core",
+        "dsh-comfyui",
+        "dsh-delete-turn",
+        "dsh-context",
+        "yunxi-qq-media",
+        "@modusensus/dsh-mneme",
+        "dsh-agent-persona"
+      ]
+    },
+    "desktopNextScheduleBundle": 2,
+    "desktopNextOnboarding": {
+      "version": 1,
+      "outcome": "skipped"
+    }
+  }
+}

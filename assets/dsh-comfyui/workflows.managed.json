@@ -1,0 +1,728 @@
+[
+  {
+    "id": "5737792c-4dda-4fc0-a5aa-dfc2549e9401",
+    "name": "MossYume v01（默认首选 · 精绘 / 排版 / 多画幅）",
+    "description": "【定位 · 默认首选】最强语义理解 + 华丽通透日系精绘（米山舞光影笔触），支持常规连贯英文散文（Caption）与精准像素坐标排版（Layout：海报/多格漫画/画面文字）。未指定模型时一律优先选本工作流。\n【管线】MossYume_v01_int8 + Qwen3.5-9B CLIP + flux2-vae + 5层 LoRA；30步 / cfg 4 / er_sde / simple；支持竖 1024x1536（默认）/ 横 1536x1024 / 方 1024x1024。\n【写词与铁律】所传即所发，不硬堆质量词（Layout 模式严禁任何前缀且必须经编译器转换），默认不传负向提示词（保留节点 5 原生负面）；运行前必读技能包。",
+    "workflow": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "moss\\MossYume_v01_int8_convrot.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+          "type": "moss_image",
+          "device": "default"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "flux2-vae.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "text": "",
+          "clip": [
+            "2",
+            0
+          ]
+        }
+      },
+      "5": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "text": "blurry, worst quality, low quality, jpeg artifacts, signature, watermark, username, error, deformed hands, bad anatomy, extra limbs, poorly drawn hands, poorly drawn face, mutation, deformed, extra eyes, extra arms, extra legs, malformed limbs, fused fingers, too many fingers, long neck, cross-eyed, bad proportions, missing arms, missing legs, extra digit, fewer digits, cropped, normal quality",
+          "clip": [
+            "2",
+            0
+          ]
+        }
+      },
+      "6": {
+        "class_type": "EmptyFlux2LatentImage",
+        "inputs": {
+          "width": 1024,
+          "height": 1536,
+          "batch_size": 1
+        }
+      },
+      "7": {
+        "class_type": "KSampler",
+        "inputs": {
+          "seed": 945402157709678,
+          "steps": 30,
+          "cfg": 4,
+          "sampler_name": "er_sde",
+          "scheduler": "simple",
+          "denoise": 1,
+          "model": [
+            "104",
+            0
+          ],
+          "positive": [
+            "4",
+            0
+          ],
+          "negative": [
+            "5",
+            0
+          ],
+          "latent_image": [
+            "6",
+            0
+          ]
+        }
+      },
+      "8": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "7",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "9": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "8",
+            0
+          ],
+          "filename_prefix": "mossYume/mossYume"
+        }
+      },
+      "100": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "lora_name": "moss\\Yoneyama Mai_MOSS.safetensors",
+          "strength_model": 1.2,
+          "model": [
+            "1",
+            0
+          ]
+        }
+      },
+      "101": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "lora_name": "moss\\moss-masterpieces-moss-timestep.safetensors",
+          "strength_model": 1,
+          "model": [
+            "100",
+            0
+          ]
+        }
+      },
+      "102": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "lora_name": "moss\\sky02mossv1.safetensors",
+          "strength_model": 1,
+          "model": [
+            "101",
+            0
+          ]
+        }
+      },
+      "103": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "lora_name": "moss\\moss_context_detaile_tweaker_20261018_rank2.safetensors",
+          "strength_model": 0.6,
+          "model": [
+            "102",
+            0
+          ]
+        }
+      },
+      "104": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "lora_name": "moss\\sby1_v1_step1100.safetensors",
+          "strength_model": 0.7,
+          "model": [
+            "103",
+            0
+          ]
+        }
+      }
+    },
+    "parameters": [
+      {
+        "id": "dd399439-87ea-4323-933e-6c62a2b5b580",
+        "name": "正向提示词",
+        "label": "提示词",
+        "type": "string",
+        "nodeId": "4",
+        "inputKey": "text",
+        "default": ""
+      },
+      {
+        "id": "e9510d48-c290-4b2c-9ae0-85e12adaa7c0",
+        "name": "负向提示词",
+        "label": "提示词",
+        "type": "string",
+        "nodeId": "5",
+        "inputKey": "text",
+        "default": "blurry, worst quality, low quality, jpeg artifacts, signature, watermark, username, error, deformed hands, bad anatomy, extra limbs, poorly drawn hands, poorly drawn face, mutation, deformed, extra eyes, extra arms, extra legs, malformed limbs, fused fingers, too many fingers, long neck, cross-eyed, bad proportions, missing arms, missing legs, extra digit, fewer digits, cropped, normal quality"
+      },
+      {
+        "id": "b9ae5951-6186-49cf-a666-f7d86740da47",
+        "name": "width",
+        "label": "宽度",
+        "type": "number",
+        "nodeId": "6",
+        "inputKey": "width",
+        "default": 1024,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 16
+      },
+      {
+        "id": "481bdfdb-fac1-4190-8cde-d2482e343d15",
+        "name": "height",
+        "label": "高度",
+        "type": "number",
+        "nodeId": "6",
+        "inputKey": "height",
+        "default": 1536,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 16
+      },
+      {
+        "id": "299bda72-0b95-4310-bf96-5d684901b94e",
+        "name": "seed",
+        "label": "随机种子",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "seed",
+        "default": 945402157709678,
+        "random": true,
+        "numberKind": "int",
+        "min": 0,
+        "max": 18446744073709552000
+      },
+      {
+        "id": "f49c86e8-8c7f-437c-8017-9384b970d1aa",
+        "name": "steps",
+        "label": "采样步数",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "steps",
+        "default": 30,
+        "numberKind": "int",
+        "min": 1,
+        "max": 10000
+      }
+    ],
+    "tags": [
+      "默认首选",
+      "文生图",
+      "MossYume",
+      "日系精绘",
+      "多画幅",
+      "精准排版"
+    ],
+    "updatedAt": "2026-12-09T08:45:09.241Z",
+    "skillDir": "mossyume-v01-5737792c",
+    "requireSkill": true
+  },
+  {
+    "id": "49deb3d7-fb80-4de3-b145-dd4076b0f211",
+    "name": "Chosen Irises Moody（Anima 氛围快图）",
+    "description": "【定位】Anima 18步 Turbo 极速出图，高对比暗调情绪氛围插画（逆光/黄昏、偏成熟体型、竖屏美图、群聊快图）。\n【管线】Chosen-irises_anima + Qwen3-0.6B CLIP + 4层 LoRA（anima-turbo 0.7 / Dark_Slider -1.0 / high-contrast 0.5 / mature body 0.7）；18步 / cfg 1 / euler / simple，默认竖图 1080x1920。\n【写词与铁律】走 Anima 路线：7 槽位全小写英文 Tag + 2~4句连贯 NL，先校验正文再按本工作流口味补精简质量词出图，默认不传负向提示词（保留节点 6 原生负面）；运行前必读技能包。",
+    "workflow": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "anima\\Chosen-irises_anima_.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen_3_06b_base.safetensors",
+          "type": "stable_diffusion"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "qwen_image_vae.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "PrimitiveString",
+        "inputs": {
+          "value": "masterpiece, best quality, score_7, score_8, sketch, highres, extremely detailed 8k wallpaper, illustration, depth of field, great quality, amazing quality, very aesthetic, absurdres, detail eyes, multicolored eyes, @ask \\(askzy\\), @ciloranko, @wlop, 1girl, solo, upper body, looking at viewer, soft smile, black hair, long hair, purple eyes, school uniform, white shirt, dark blazer, red ribbon, city street, dusk, sunset, backlight, rim light, wind, petals, depth of field, blurred background, bokeh"
+        }
+      },
+      "5": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": [
+            "4",
+            0
+          ]
+        }
+      },
+      "6": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, lowres, animal ear, (signature:1.5), uncensored, (artist name:1.5), (watermark:2), weibo logo, (head out of frame:2), weibo logo, weibo watermark,"
+        }
+      },
+      "7": {
+        "class_type": "EmptyLatentImage",
+        "inputs": {
+          "width": 1080,
+          "height": 1920,
+          "batch_size": 1
+        }
+      },
+      "8": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "24",
+            0
+          ],
+          "positive": [
+            "5",
+            0
+          ],
+          "negative": [
+            "6",
+            0
+          ],
+          "latent_image": [
+            "7",
+            0
+          ],
+          "seed": 20261109,
+          "steps": 18,
+          "cfg": 1,
+          "sampler_name": "euler",
+          "scheduler": "simple",
+          "denoise": 0.95
+        }
+      },
+      "11": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "8",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "12": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "11",
+            0
+          ],
+          "filename_prefix": "chosenIrisesMoody/chosenIrisesMoody"
+        }
+      },
+      "21": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "lora_name": "anima\\anima-turbo-lora-v0.2.safetensors",
+          "strength_model": 0.7
+        }
+      },
+      "22": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "model": [
+            "21",
+            0
+          ],
+          "lora_name": "anima\\Dark_Slider_Anima.safetensors",
+          "strength_model": -1
+        }
+      },
+      "23": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "model": [
+            "22",
+            0
+          ],
+          "lora_name": "anima\\high-contrast aesthetic.safetensors",
+          "strength_model": 0.5
+        }
+      },
+      "24": {
+        "class_type": "LoraLoaderModelOnly",
+        "inputs": {
+          "model": [
+            "23",
+            0
+          ],
+          "lora_name": "anima\\mature body.safetensors",
+          "strength_model": 0.7
+        }
+      }
+    },
+    "parameters": [
+      {
+        "id": "065073bb-3b34-41e9-831d-f41f21d004a5",
+        "name": "正向提示词",
+        "label": "文本",
+        "type": "string",
+        "nodeId": "4",
+        "inputKey": "value",
+        "default": "masterpiece, best quality, score_7, score_8, sketch, highres, extremely detailed 8k wallpaper, illustration, depth of field, great quality, amazing quality, very aesthetic, absurdres, detail eyes, multicolored eyes, @ask \\(askzy\\), @ciloranko, @wlop, 1girl, solo, upper body, looking at viewer, soft smile, black hair, long hair, purple eyes, school uniform, white shirt, dark blazer, red ribbon, city street, dusk, sunset, backlight, rim light, wind, petals, depth of field, blurred background, bokeh"
+      },
+      {
+        "id": "32f13dc2-c345-4b35-8e74-9f1c54825b8a",
+        "name": "负向提示词",
+        "label": "提示词",
+        "type": "string",
+        "nodeId": "6",
+        "inputKey": "text",
+        "default": "worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, lowres, animal ear, (signature:1.5), uncensored, (artist name:1.5), (watermark:2), weibo logo, (head out of frame:2), weibo logo, weibo watermark,"
+      },
+      {
+        "id": "192bbdc2-81b3-4d05-8f7e-62c29cff20b2",
+        "name": "width",
+        "label": "宽度",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "width",
+        "default": 1080,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 8
+      },
+      {
+        "id": "5e6a60fb-e2fe-4c33-9050-5aa01f16a944",
+        "name": "height",
+        "label": "高度",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "height",
+        "default": 1920,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 8
+      },
+      {
+        "id": "e47f0907-6551-48ec-8f5f-88fb05002908",
+        "name": "seed",
+        "label": "随机种子",
+        "type": "number",
+        "nodeId": "8",
+        "inputKey": "seed",
+        "default": 20261109,
+        "random": true,
+        "numberKind": "int",
+        "min": 0,
+        "max": 18446744073709552000
+      },
+      {
+        "id": "763b1bf0-1522-4327-a59c-5ea13ae90951",
+        "name": "steps",
+        "label": "采样步数",
+        "type": "number",
+        "nodeId": "8",
+        "inputKey": "steps",
+        "default": 18,
+        "numberKind": "int",
+        "min": 1,
+        "max": 10000
+      }
+    ],
+    "tags": [
+      "文生图",
+      "Anima",
+      "快速出图",
+      "氛围暗调",
+      "竖屏"
+    ],
+    "updatedAt": "2026-12-09T08:45:09.241Z",
+    "skillDir": "chosen-irises-moody-49deb3d7",
+    "requireSkill": true
+  },
+  {
+    "id": "550c93f5-da31-4eee-96b3-f5712f9edf89",
+    "name": "Anima 2.9B RealSkin（细腻肤质 / 1.5x超清放大）",
+    "description": "【定位】最高清晰度与自然细腻肤质光影（柔绘半厚涂、去油光，适合角色人像特写、自拍写真与壁纸级超清成图；耗时最长，群聊慎用）。\n【管线】纯底模 MiaoMiao RealSkin Anima2.9B + AuraFlow shift=3.1 + Qwen3-0.6B CLIP；两阶段采样：920x1536（35步）→ SesquiLatentUpscale 1.5x 放大（约 1380x2304）→ 16步精修。\n【写词与铁律】走 Anima 路线：7 槽位全小写英文 Tag + 连贯 NL，先校验正文再补本底模质量词出图，默认不传负向提示词（保留节点 6 原生负面）；运行前必读技能包。",
+    "workflow": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "anima\\MiaoMiao RealSkin _Anima2.9b_v1_n.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen_3_06b_base.safetensors",
+          "type": "qwen_image"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "qwen_image_vae.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "PrimitiveString",
+        "inputs": {
+          "value": "best quality, score_7, score_9, safe, very aesthetic, ultra detailed, fair skin, high contrast, 1girl, solo, (cowboy shot:1.3), looking at viewer, soft smile, black hair, long hair, purple eyes, school uniform, white shirt, dark blazer, red ribbon, city street at dusk, orange sunset, backlight, rim light, long shadow, wind, flying petals, depth of field, blurred background, bokeh, A quiet wide shot of a city street at golden hour. A high-school girl stands on the pavement with her hands behind her back, long black hair and a violet gaze, a navy blazer over a white shirt and a deep red ribbon at her collar. The low sun behind her turns the asphalt gold, backlight rims her hair and shoulders, cherry petals drift across the foreground, distant pedestrians and passing cars blur into warm bokeh. Calm, nostalgic, gentle; soft painted finish."
+        }
+      },
+      "5": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": [
+            "4",
+            0
+          ]
+        }
+      },
+      "6": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "worst quality, low quality, score_1, score_2, score_3, artist name, shiny_skin, extra toes, lowres, (bad), text, error, fewer, extra, missing, watermark, unfinished, displeasing, oldest, early, signature, artistic error, username, bad feet, scan, [abstract], english text, shiny hair"
+        }
+      },
+      "7": {
+        "class_type": "EmptyLatentImage",
+        "inputs": {
+          "width": 920,
+          "height": 1536,
+          "batch_size": 1
+        }
+      },
+      "8": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "29",
+            0
+          ],
+          "positive": [
+            "5",
+            0
+          ],
+          "negative": [
+            "6",
+            0
+          ],
+          "latent_image": [
+            "7",
+            0
+          ],
+          "seed": 20261109,
+          "steps": 35,
+          "cfg": 4,
+          "sampler_name": "er_sde",
+          "scheduler": "sgm_uniform",
+          "denoise": 1
+        }
+      },
+      "9": {
+        "class_type": "SesquiLatentUpscale",
+        "inputs": {
+          "latent": [
+            "8",
+            0
+          ],
+          "model_format": "Wan 2.1",
+          "scale": 1.5,
+          "half_precision": true
+        }
+      },
+      "10": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "29",
+            0
+          ],
+          "positive": [
+            "5",
+            0
+          ],
+          "negative": [
+            "6",
+            0
+          ],
+          "latent_image": [
+            "9",
+            0
+          ],
+          "seed": 20261109,
+          "steps": 16,
+          "cfg": 4,
+          "sampler_name": "er_sde",
+          "scheduler": "sgm_uniform",
+          "denoise": 0.5
+        }
+      },
+      "11": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "10",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "12": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "11",
+            0
+          ],
+          "filename_prefix": "animaRealSkin/animaV2"
+        }
+      },
+      "29": {
+        "class_type": "ModelSamplingAuraFlow",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "shift": 3.1
+        }
+      }
+    },
+    "parameters": [
+      {
+        "id": "ac411881-b140-425a-a772-2c1df74e0ae5",
+        "name": "正向提示词",
+        "label": "文本",
+        "type": "string",
+        "nodeId": "4",
+        "inputKey": "value",
+        "default": "best quality, score_7, score_9, safe, very aesthetic, ultra detailed, fair skin, high contrast, 1girl, solo, (cowboy shot:1.3), looking at viewer, soft smile, black hair, long hair, purple eyes, school uniform, white shirt, dark blazer, red ribbon, city street at dusk, orange sunset, backlight, rim light, long shadow, wind, flying petals, depth of field, blurred background, bokeh, A quiet wide shot of a city street at golden hour. A high-school girl stands on the pavement with her hands behind her back, long black hair and a violet gaze, a navy blazer over a white shirt and a deep red ribbon at her collar. The low sun behind her turns the asphalt gold, backlight rims her hair and shoulders, cherry petals drift across the foreground, distant pedestrians and passing cars blur into warm bokeh. Calm, nostalgic, gentle; soft painted finish."
+      },
+      {
+        "id": "f506630e-85ea-479c-824a-a0ca0649f434",
+        "name": "负向提示词",
+        "label": "提示词",
+        "type": "string",
+        "nodeId": "6",
+        "inputKey": "text",
+        "default": "worst quality, low quality, score_1, score_2, score_3, artist name, shiny_skin, extra toes, lowres, (bad), text, error, fewer, extra, missing, watermark, unfinished, displeasing, oldest, early, signature, artistic error, username, bad feet, scan, [abstract], english text, shiny hair"
+      },
+      {
+        "id": "c37e6b9f-bff5-4da6-a915-6fcf8632be83",
+        "name": "width",
+        "label": "宽度",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "width",
+        "default": 920,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 8
+      },
+      {
+        "id": "6d441802-c563-46af-aa4e-85514a8816e0",
+        "name": "height",
+        "label": "高度",
+        "type": "number",
+        "nodeId": "7",
+        "inputKey": "height",
+        "default": 1536,
+        "numberKind": "int",
+        "min": 16,
+        "max": 16384,
+        "step": 8
+      },
+      {
+        "id": "5b43288d-f527-4def-8316-61e3e9b8e46f",
+        "name": "一阶段种子",
+        "label": "随机种子",
+        "type": "number",
+        "nodeId": "8",
+        "inputKey": "seed",
+        "default": 20261109,
+        "random": true,
+        "numberKind": "int",
+        "min": 0,
+        "max": 18446744073709552000
+      },
+      {
+        "id": "6990cca1-4543-4f0e-9f01-7141f2dcb519",
+        "name": "一阶段步数",
+        "label": "采样步数",
+        "type": "number",
+        "nodeId": "8",
+        "inputKey": "steps",
+        "default": 35,
+        "numberKind": "int",
+        "min": 1,
+        "max": 10000
+      }
+    ],
+    "tags": [
+      "文生图",
+      "Anima",
+      "高精放大",
+      "细腻肤质",
+      "人像特写"
+    ],
+    "updatedAt": "2026-12-09T08:45:09.241Z",
+    "skillDir": "anima-2-9b-realskin-550c93f5",
+    "requireSkill": true
+  }
+]

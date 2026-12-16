@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "machineId": "example-pc",
+  "profileName": "qq-chat",
+  "paths": {
+    "mainRepoRoot": "<PATH_TO_MAIN_REPO>/yunxi-qqbot",
+    "runtimeRoot": "<PATH_TO_RUNTIME_ROOT>/Robot",
+    "workspaceRoot": "<PATH_TO_RUNTIME_ROOT>/Robot/workspace",
+    "memoryDir": "<PATH_TO_RUNTIME_ROOT>/Robot/memory/mneme",
+    "personasPath": "<PATH_TO_RUNTIME_ROOT>/Robot/memory/personas.json",
+    "stateDir": "<PATH_TO_RUNTIME_ROOT>/Robot/state",
+    "cacheRoot": "<PATH_TO_RUNTIME_ROOT>/Robot/cache",
+    "inboundImageCacheDir": "<PATH_TO_RUNTIME_ROOT>/Robot/cache/inbound",
+    "generatedImageDir": "<PATH_TO_RUNTIME_ROOT>/Robot/cache/generated",
+    "ttsOutputDir": "<PATH_TO_RUNTIME_ROOT>/Robot/cache/tts",
+    "backupRoot": "<PATH_TO_BACKUP_ROOT>/Backups",
+    "dshHome": "<USER_HOME>/.dsh",
+    "dshProfileDir": "<USER_HOME>/.dsh/profiles/qq-chat",
+    "dshComfyUiDataDir": "<USER_HOME>/.dsh/data/dsh-comfyui",
+    "dshTaggerSkillDir": "<USER_HOME>/.dsh/skills/anima-tagger",
+    "legacyDshQqDir": "<USER_HOME>/.dsh/dsh-qq",
+    "dshRuntimeDir": "<PATH_TO_DSH>/resources/runtime",
+    "dshCmd": "<PATH_TO_DSH>/resources/runtime/cli/bin/dsh.cmd",
+    "dshNodeExe": "<PATH_TO_DSH>/resources/runtime/primary-runtime/dependencies/node/bin/node.exe",
+    "dshPnpmCjs": "<PATH_TO_DSH>/resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.cjs",
+    "napcatDir": "<PATH_TO_NAPCAT>/NapCat.Shell.Windows.Node",
+    "napcatConfigDir": "<PATH_TO_NAPCAT>/NapCat.Shell.Windows.Node/napcat/config",
+    "comfyuiRoot": "<PATH_TO_COMFYUI>",
+    "comfyuiOutputDir": "<PATH_TO_COMFYUI>/ComfyUI/output",
+    "animaTaggerEnvRoot": "<PATH_TO_TAGGER_ENV>/anima-tagger-env",
+    "taggerPythonPath": "<USER_HOME>/.dsh/skills/anima-tagger/.venv-pixai-gpu/Scripts/python.exe",
+    "taggerScriptPath": "<USER_HOME>/.dsh/skills/anima-tagger/tools/pixai_tagger.py",
+    "validatorScriptPath": "<USER_HOME>/.dsh/skills/anima-tagger/tools/anima_validate.py",
+    "localTtsDir": "<PATH_TO_LOCAL_TTS>/qwen-tts-webui",
+    "localTtsPython": "<PATH_TO_LOCAL_TTS>/qwen-tts-webui/venv/Scripts/python.exe"
+  },
+  "ports": {
+    "dshWebPort": 3091,
+    "onebotWsPort": 3001,
+    "napcatWebUiPort": 6099,
+    "comfyuiPort": 8188,
+    "localTtsPort": 7860,
+    "proxyPort": 7890
+  },
+  "endpoints": {
+    "dshHost": "127.0.0.1",
+    "onebotWsHost": "127.0.0.1",
+    "onebotWsUrl": "ws://127.0.0.1:3001",
+    "napcatWebUiHost": "127.0.0.1",
+    "comfyuiBaseUrl": "http://127.0.0.1:8188",
+    "localTtsBaseUrl": "http://127.0.0.1:7860",
+    "fishProxyUrl": "http://127.0.0.1:7890"
+  },
+  "qq": {
+    "botUin": "<BOT_QQ_UIN>",
+    "ownerIds": [
+      "<OWNER_QQ_UIN>"
+    ],
+    "ownerLabel": "Owner",
+    "privateMode": "allowlist",
+    "privateAllow": [
+      "<OWNER_QQ_UIN>"
+    ],
+    "groupMode": "allowlist",
+    "groupAllow": [
+      "<ALLOWED_GROUP_ID>"
+    ],
+    "requireMention": true,
+    "replyToPrivate": true
+  },
+  "llm": {
+    "useMagpie": false,
+    "defaultProvider": "my-gateway",
+    "defaultModel": "deepseek-chat",
+    "defaultReasoningEffort": "low",
+    "qqProvider": "my-gateway",
+    "qqModel": "deepseek-chat",
+    "qqReasoningEffort": "low",
+    "mnemeSummarizeProvider": "my-gateway",
+    "mnemeSummarizeModel": "deepseek-chat",
+    "mnemeDreamProvider": "my-gateway",
+    "mnemeDreamModel": "deepseek-chat",
+    "mnemeDreamReasoningEffort": "low",
+    "personaTuneProvider": "my-gateway",
+    "personaTuneModel": "deepseek-chat",
+    "magpie": {
+      "apiKeyEnv": "MAGPIE_GATEWAY_KEY",
+      "baseUrl": "http://127.0.0.1:3425/v1",
+      "model": "my-gateway/deepseek-chat",
+      "modelName": "DeepSeek Chat via Magpie",
+      "contextWindow": 1000000,
+      "input": [
+        "text",
+        "image"
+      ],
+      "reasoningEfforts": {
+        "low": "low",
+        "high": "high",
+        "max": "max"
+      },
+      "streamIdleTimeoutMs": 600000,
+      "defaultMaxTokens": 32768
+    },
+    "providers": [
+      {
+        "id": "my-gateway",
+        "displayName": "Local OpenAI-Compatible Gateway",
+        "apiKeyEnv": "MY_GATEWAY_API_KEY",
+        "api": "openai-completions",
+        "baseUrl": "http://127.0.0.1:7864/v1",
+        "models": [
+          {
+            "id": "deepseek-chat",
+            "name": "DeepSeek Chat",
+            "contextWindow": 1000000,
+            "maxTokens": 128000,
+            "input": [
+              "text",
+              "image"
+            ],
+            "reasoningEfforts": {
+              "off": null,
+              "low": "low",
+              "high": "high",
+              "max": "max"
+            }
+          }
+        ]
+      }
+    ],
+    "webSearch": {
+      "enabled": false,
+      "apiKeyEnv": "MAGPIE_GATEWAY_KEY",
+      "baseUrl": "http://127.0.0.1:3425/v1",
+      "model": "my-gateway/deepseek-chat",
+      "fetchProvider": "http",
+      "searchProvider": "deepseek-official"
+    }
+  },
+  "media": {
+    "ttsBackend": "fish",
+    "fishApiKeyEnv": "FISH_AUDIO_API_KEY",
+    "fishModel": "s3-pro-free",
+    "fishDefaultVoiceId": "<FISH_VOICE_REFERENCE_ID_1>",
+    "fishVoices": [
+      {
+        "name": "DefaultVoice",
+        "referenceId": "<FISH_VOICE_REFERENCE_ID_1>",
+        "style": "Primary conversational voice",
+        "volumeDb": 0
+      },
+      {
+        "name": "SoftVoice",
+        "referenceId": "<FISH_VOICE_REFERENCE_ID_2>",
+        "style": "Gentle secondary voice",
+        "volumeDb": 0
+      }
+    ],
+    "fishFormat": "wav",
+    "autoNormalizeVolume": true,
+    "targetLoudnessDb": -17,
+    "fishTimeoutMs": 45000,
+    "fishMaxRetries": 2,
+    "localTtsModel": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+    "localTtsDefaultInstructions": "Natural conversational voice",
+    "localTtsTimeoutMs": 300000,
+    "comfyuiApiKeyEnv": "COMFYUI_API_KEY",
+    "comfyuiConnectTimeoutMs": 20000,
+    "comfyuiTimeoutMs": 480000
+  },
+  "mneme": {
+    "source": "npm",
+    "version": "0.18.1",
+    "tarballPath": "",
+    "repoDir": ""
+  },
+  "pinnedPackages": {
+    "dsh-agent-persona": "0.2.4",
+    "dsh-comfyui": "0.5.5",
+    "dsh-context": "0.90.1",
+    "dsh-delete-turn": "0.3.3"
+  },
+  "privacy": {
+    "extraLiteralBlocks": []
+  }
+}

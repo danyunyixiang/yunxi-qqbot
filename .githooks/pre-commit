@@ -1,0 +1,22 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "${REPO_ROOT}"
+
+SCANNER="scripts/lib/privacy-scan.ps1"
+if [ ! -f "${SCANNER}" ]; then
+  echo "[pre-commit] ERROR: privacy scanner not found: ${SCANNER}" >&2
+  exit 1
+fi
+
+if command -v pwsh >/dev/null 2>&1; then
+  exec pwsh -NoProfile -ExecutionPolicy Bypass -File "${SCANNER}" -Staged
+elif command -v powershell.exe >/dev/null 2>&1; then
+  exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SCANNER}" -Staged
+elif command -v powershell >/dev/null 2>&1; then
+  exec powershell -NoProfile -ExecutionPolicy Bypass -File "${SCANNER}" -Staged
+else
+  echo "[pre-commit] ERROR: neither pwsh nor powershell.exe found in PATH" >&2
+  exit 1
+fi
