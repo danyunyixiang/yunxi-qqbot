@@ -1,0 +1,760 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import {
+  checkWhitelistConsistency,
+  CORE_FORBIDDEN_KEYS,
+  CORE_OVERRIDE_ALLOWLIST,
+  DEFAULT_CONFIG,
+  parseMnemeHardWallFromYaml,
+} from '../src/config.js'
+import { apply } from '../src/index.js'
+import { CORE_TOOL_NAMES } from '../src/tools.js'
+
+function makeTempDir() {
+  return mkdtempSync(join(tmpdir(), 'yunxi-qq-core-api-'))
+}
+
+function makeMockReq({ method = 'GET', url = '/api/yunxi-qq-core/status', headers = {}, body = null } = {}) {
+  const req = new EventEmitter()
+  req.method = method
+  req.url = url
+  req.headers = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]))
+  const buf = body === null ? null : Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8')
+  req[Symbol.asyncIterator] = async function* () {
+    if (buf) yield buf
+  }
+  return req
+}
+
+function makeMockRes() {
+  const res = {
+    statusCode: 0,
+    headers: {},
+    rawBody: '',
+    writeHead(status, headers = {}) {
+      this.statusCode = status
+      this.headers = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]))
+    },
+    end(chunk = '') {
+      this.rawBody += String(chunk)
+    },
+    json() {
+      return JSON.parse(this.rawBody || '{}')
+    },
+  }
+  return res
+}
+
+test('7 streamlined tools exact contract (zero legacy tools), yunxiQq service API, and group ownerIds schedule enforcement', async () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    const registeredTools = new Map()
+    const sentFrames = []
+
+    const fakeAdapter = new EventEmitter()
+    fakeAdapter.connected = true
+    fakeAdapter.url = 'ws://127.0.0.1:3001'
+    fakeAdapter.telemetry = {
+      connected: true,
+      wsUrl: 'ws://127.0.0.1:3001',
+      connectedSince: Date.now() - 5000,
+      lastDisconnectAt: null,
+      lastError: '',
+      reconnectAttempts: 0,
+    }
+    fakeAdapter.start = () => {}
+    fakeAdapter.stop = () => {}
+    fakeAdapter.reconnect = () => {}
+    fakeAdapter.sendText = async (opts) => {
+      sentFrames.push({ kind: 'text', ...opts })
+      return { messageId: 101 }
+    }
+    fakeAdapter.sendImage = async (opts) => {
+      sentFrames.push({ kind: 'image', ...opts })
+      return { messageId: 102 }
+    }
+    fakeAdapter.sendVoice = async (opts) => {
+      sentFrames.push({ kind: 'voice', ...opts })
+      return { messageId: 103 }
+    }
+    fakeAdapter.setInputStatus = async () => {}
+
+    const liveAgent = {
+      status: 'idle',
+      session: { header: { id: 'tool-sess-1' } },
+      followup() {},
+      async whenIdle() {},
+    }
+
+    ctx.provide('agents', {
+      async create() {
+        return { agent: liveAgent, dispose() {} }
+      },
+      async resume() {
+        throw new Error('not found')
+      },
+    })
+    ctx.provide('tools', {
+      register(def) {
+        registeredTools.set(def.name, def)
+        return () => registeredTools.delete(def.name)
+      },
+    })
+
+    apply(ctx, {
+      selfId: '90001',
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      ownerIds: ['10001'],
+      privateMode: 'allowlist',
+      privateAllow: ['10001'],
+      groupMode: 'allowlist',
+      groupAllow: ['20001'],
+      mergeWindowMs: 0,
+      imageRatePrivateUnlimited: true,
+      imageRateGroupGapSec: 60,
+      imageRateGroupMaxPerHour: 2,
+      __testAdapter: fakeAdapter,
+      __skipAutoConnect: true,
+    })
+
+    // Exact 7 tools registered, ZERO legacy tools
+    assert.deepEqual([...registeredTools.keys()].sort(), [...CORE_TOOL_NAMES].sort())
+    for (const removed of ['qq_face', 'qq_react', 'qq_poke', 'qq_recall', 'qq_keep_face', 'qq_mface']) {
+      assert.equal(registeredTools.has(removed), false, `Removed legacy tool must not exist: ${removed}`)
+    }
+
+    // Trigger a group message from non-owner 10002 to establish active group session
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10002,
+      message_id: 501,
+      sender: { nickname: '路人', user_id: 10002 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 你好' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+
+    const execCtx = { agent: liveAgent }
+    const yunxiQq = ctx.get('yunxiQq')
+    assert.equal(yunxiQq.isConnected(), true)
+    assert.equal(yunxiQq.getStatus().selfId, '90001')
+    assert.equal(yunxiQq.getActiveTurnContext(execCtx).peerId, '20001')
+    assert.deepEqual(yunxiQq.getImageRateConfig(), {
+      privateUnlimited: true,
+      groupGapSec: 60,
+      groupMaxPerHour: 2,
+    })
+
+    // Test qq_send & qq_reply
+    const sendRes = await registeredTools.get('qq_send').execute({ text: '大家好呀' }, execCtx)
+    assert.equal(sendRes.ok, true)
+    const replyRes = await registeredTools.get('qq_reply').execute({ text: '收到啦', message_id: 501 }, execCtx)
+    assert.equal(replyRes.ok, true)
+    assert.equal(replyRes.quoted, 501)
+
+    // Test qq_send_image + group rate limiting shared with yunxiQq.sendImage
+    const img1 = await yunxiQq.sendImage(execCtx, '/tmp/pic1.png')
+    assert.equal(img1.ok, true)
+    const img2 = await registeredTools.get('qq_send_image').execute({ file: '/tmp/pic2.png' }, execCtx)
+    assert.equal(img2.ok, false)
+    assert.match(img2.reason, /间隔未到/)
+    assert.equal(yunxiQq.checkImageRateLimit('group').allowed, false)
+    assert.equal(yunxiQq.checkImageRateLimit('private').allowed, true)
+
+    // Test qq_send_voice validates audio file & sends cleanly
+    const wavPath = join(dir, 'sample.wav')
+    writeFileSync(wavPath, Buffer.alloc(64, 1))
+    const voiceRes = await registeredTools.get('qq_send_voice').execute({ file: wavPath }, execCtx)
+    assert.equal(voiceRes.ok, true)
+    const badVoice = await registeredTools.get('qq_send_voice').execute({ file: join(dir, 'doc.pdf') }, execCtx)
+    assert.equal(badVoice.ok, false)
+
+    // Group non-owner (10002) CANNOT create schedule via qq_schedule_create
+    const deniedSch = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 10, prompt: '提醒开会' }, execCtx)
+    assert.equal(deniedSch.ok, false)
+    assert.match(deniedSch.error, /仅限白名单主人/)
+
+    // Now owner (10001) speaks in the same group -> can create, list, cancel!
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10001,
+      message_id: 502,
+      sender: { nickname: '主人', user_id: 10001 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 设个提醒' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+
+    const okSch = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 10, prompt: '群提醒' }, execCtx)
+    assert.equal(okSch.ok, true)
+
+    // Cross-peer schedule creation is strictly forbidden even for owner!
+    const crossSch = await registeredTools
+      .get('qq_schedule_create')
+      .execute(
+        { kind: 'once', delayMinutes: 10, prompt: '跨群发', targetScope: 'private', targetPeerId: '10001' },
+        execCtx,
+      )
+    assert.equal(crossSch.ok, false)
+    assert.match(crossSch.error, /严禁跨会话/)
+
+    const listRes = await registeredTools.get('qq_schedule_list').execute({}, execCtx)
+    assert.equal(listRes.ok, true)
+    assert.equal(listRes.schedules.length, 1)
+
+    const cancelRes = await registeredTools.get('qq_schedule_cancel').execute({ id: okSch.schedule.id }, execCtx)
+    assert.equal(cancelRes.ok, true)
+
+    ctx.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Web Console API: webServer disposer contract, connection.requestRejection, sameOrigin, 1 MiB body limit, 42-key whitelist, forbidden key rejection, whitelist consistency', async () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    let registeredRoute = null
+    let routeDisposed = false
+    let rejectStatus = undefined
+
+    // Write a mock cordis.patch.yml with scopeHardWallWorkspaces for consistency checking
+    const mockPatchPath = join(dir, 'cordis.patch.yml')
+    writeFileSync(
+      mockPatchPath,
+      [
+        '- id: dsh-mneme',
+        '  config:',
+        '    scopeHardWallWorkspaces:',
+        "      - '私聊_10001'",
+        "      - '群_20001'",
+        '    strictScope: true',
+      ].join('\n'),
+      'utf8',
+    )
+
+    assert.deepEqual(parseMnemeHardWallFromYaml(readFileSync(mockPatchPath, 'utf8')), ['私聊_10001', '群_20001'])
+
+    ctx.provide('connection', {
+      requestRejection() {
+        return rejectStatus
+      },
+    })
+    ctx.provide('webServer', {
+      register(route) {
+        registeredRoute = route
+        return () => {
+          routeDisposed = true
+        }
+      },
+    })
+    ctx.provide('agents', {
+      async create() {
+        return { agent: { session: { header: { id: 's1' } }, followup() {}, whenIdle: async () => {} }, dispose() {} }
+      },
+    })
+
+    apply(ctx, {
+      selfId: '90001',
+      wsUrl: 'ws://127.0.0.1:3001',
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      privateAllow: ['10001'],
+      groupAllow: ['20001'],
+      profilePatchPath: mockPatchPath,
+      __skipAutoConnect: true,
+    })
+
+    assert.ok(registeredRoute)
+    assert.equal(registeredRoute.kind, 'prefix')
+    assert.equal(registeredRoute.path, '/api/yunxi-qq-core')
+
+    const callApi = async (opts) => {
+      const req = makeMockReq(opts)
+      const res = makeMockRes()
+      await registeredRoute.handler(req, res)
+      return res
+    }
+
+    // 1) connection.requestRejection blocks unauthenticated requests (401)
+    rejectStatus = 401
+    const unauthRes = await callApi({ method: 'GET', url: '/api/yunxi-qq-core/status' })
+    assert.equal(unauthRes.statusCode, 401)
+    assert.equal(unauthRes.headers['access-control-allow-origin'], undefined)
+
+    // 2) Authenticated GET /status reports consistent whitelist
+    rejectStatus = undefined
+    const statusRes = await callApi({ method: 'GET', url: '/api/yunxi-qq-core/status' })
+    assert.equal(statusRes.statusCode, 200)
+    const statusJson = statusRes.json()
+    assert.equal(statusJson.ok, true)
+    assert.equal(statusJson.whitelistConsistency.checked, true)
+    assert.equal(statusJson.whitelistConsistency.consistent, true)
+    assert.equal(statusJson.whitelistConsistency.needsCaptureDeploy, false)
+
+    // 3) Write route WITHOUT same-origin headers -> 403!
+    const noOriginRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: { host: '127.0.0.1:3091' },
+      body: { debug: true },
+    })
+    assert.equal(noOriginRes.statusCode, 403)
+
+    // 4) Write route with mismatched Origin / cross-site -> 403!
+    const crossSiteRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: { host: '127.0.0.1:3091', origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+      body: { debug: true },
+    })
+    assert.equal(crossSiteRes.statusCode, 403)
+
+    const sameOriginHeaders = {
+      host: '127.0.0.1:3091',
+      origin: 'http://127.0.0.1:3091',
+      'sec-fetch-site': 'same-origin',
+      'content-type': 'application/json',
+    }
+
+    // 5) Body > 1 MiB -> 413 Payload Too Large!
+    const hugeRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: sameOriginHeaders,
+      body: 'x'.repeat(1024 * 1024 + 64),
+    })
+    assert.equal(hugeRes.statusCode, 413)
+
+    // 6) Forbidden override keys strictly rejected with HTTP 400!
+    for (const forbiddenKey of ['accessToken', 'wsUrl', 'selfId', 'runtimeRoot', 'workspaceRoot', 'provider', 'model', 'preset', 'fishApiKey']) {
+      const badRes = await callApi({
+        method: 'POST',
+        url: '/api/yunxi-qq-core/overrides',
+        headers: sameOriginHeaders,
+        body: { [forbiddenKey]: 'hacked' },
+      })
+      assert.equal(badRes.statusCode, 400, `Forbidden key "${forbiddenKey}" MUST return 400`)
+      assert.ok(badRes.json().forbiddenKeys.includes(forbiddenKey))
+    }
+
+    // 7) Valid whitelisted override persists atomically and flags whitelistConsistency mismatch!
+    assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 42)
+    const saveRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: sameOriginHeaders,
+      body: { patch: { mergeWindowMs: 3000, privateAllow: ['10001', '10009'] } },
+    })
+    assert.equal(saveRes.statusCode, 200)
+    const saveJson = saveRes.json()
+    assert.equal(saveJson.ok, true)
+    assert.equal(saveJson.values.mergeWindowMs, 3000)
+    assert.equal(saveJson.whitelistChanged, true)
+    assert.equal(saveJson.whitelistConsistency.consistent, false)
+    assert.equal(saveJson.whitelistConsistency.needsCaptureDeploy, true)
+    assert.deepEqual(saveJson.whitelistConsistency.missingInMneme, ['私聊_10009'])
+
+    // Verify overrides JSON on disk contains ONLY whitelisted keys
+    const onDiskOverrides = JSON.parse(readFileSync(join(dir, 'state', 'qq-core.overrides.json'), 'utf8'))
+    assert.equal(onDiskOverrides.mergeWindowMs, 3000)
+    assert.deepEqual(onDiskOverrides.privateAllow, ['10001', '10009'])
+
+    // 8) Schedules CRUD via console API
+    const createSchRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/schedules',
+      headers: sameOriginHeaders,
+      body: { scope: 'private', peerId: '10001', kind: 'daily', timeOfDay: '08:00', mode: 'ai', prompt: '早安问候' },
+    })
+    assert.equal(createSchRes.statusCode, 201)
+    const schId = createSchRes.json().schedule.id
+
+    const listSchRes = await callApi({ method: 'GET', url: '/api/yunxi-qq-core/schedules' })
+    assert.equal(listSchRes.statusCode, 200)
+    assert.equal(listSchRes.json().schedules.length, 1)
+
+    const delSchRes = await callApi({
+      method: 'DELETE',
+      url: `/api/yunxi-qq-core/schedules/${schId}`,
+      headers: sameOriginHeaders,
+    })
+    assert.equal(delSchRes.statusCode, 200)
+    assert.equal(delSchRes.json().schedule.status, 'cancelled')
+
+    // 9) Sessions list + reset endpoint
+    const resetRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/sessions/reset',
+      headers: sameOriginHeaders,
+      body: { scope: 'private', peerId: '10001', title: '控制台重置' },
+    })
+    assert.equal(resetRes.statusCode, 200)
+    assert.equal(resetRes.json().gen, 1)
+    assert.match(resetRes.json().nextTitle, /控制台重置/)
+
+    const sessionsRes = await callApi({ method: 'GET', url: '/api/yunxi-qq-core/sessions' })
+    assert.equal(sessionsRes.statusCode, 200)
+    assert.ok(Array.isArray(sessionsRes.json().sessions))
+
+    // 10) Dispose cleans up webServer route cleanly
+    ctx.dispose()
+    assert.equal(routeDisposed, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Config contract: 42-key allowlist has zero overlap with forbidden keys and matches DEFAULT_CONFIG', () => {
+  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 42)
+  const forbiddenLower = new Set(CORE_FORBIDDEN_KEYS.map((k) => k.toLowerCase()))
+  for (const key of CORE_OVERRIDE_ALLOWLIST) {
+    assert.equal(forbiddenLower.has(key.toLowerCase()), false, `Allowlist key ${key} must not be forbidden`)
+    assert.ok(Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key), `DEFAULT_CONFIG missing key ${key}`)
+  }
+
+  const consistency = checkWhitelistConsistency({
+    config: { privateAllow: ['10001'], groupAllow: ['20001'], mnemeHardWallWorkspaces: ['私聊_10001', '群_20001'] },
+  })
+  assert.equal(consistency.consistent, true)
+})
+
+/**
+ * Mirrors real DSHTavern `@deepseek-ai/dsh-tools` author-schema DSL validator
+ * (`parameterSchemaSpecToJsonSchema` + `valueSchemaSpecToJsonSchema`).
+ */
+function assertDshToolAuthorSchema(tool) {
+  const ANNOTATIONS = new Set(['description', 'title', 'default', 'examples'])
+  const SCALARS = new Set(['string', 'number', 'integer', 'boolean', 'null'])
+
+  function checkValueNode(node, path, allowRequired) {
+    assert.ok(node && typeof node === 'object' && !Array.isArray(node), `${path} must be a value schema object`)
+    if (Object.hasOwn(node, 'required')) {
+      assert.equal(allowRequired, true, `${path}.required is only allowed on object/parameter properties`)
+      assert.equal(node.required, true, `${path}.required must be true when present`)
+    }
+    const baseAllowed = new Set([...ANNOTATIONS, ...(allowRequired ? ['required'] : [])])
+    const type = node.type
+    if (type === 'json') {
+      for (const k of Object.keys(node)) {
+        assert.ok(baseAllowed.has(k) || k === 'type', `${path}.${k} unsupported on json`)
+      }
+      return
+    }
+    if (type === 'object') {
+      const allowed = new Set([...baseAllowed, 'type', 'properties', 'additionalProperties'])
+      for (const k of Object.keys(node)) {
+        assert.ok(allowed.has(k), `${path}.${k} unsupported on object (no root required array allowed!)`)
+      }
+      assert.equal(
+        typeof node.additionalProperties,
+        'boolean',
+        `${path}.additionalProperties must be explicitly true or false`,
+      )
+      if (Object.hasOwn(node, 'properties')) {
+        checkPropertyMap(node.properties, `${path}.properties`)
+      }
+      return
+    }
+    if (type === 'array') {
+      const allowed = new Set([...baseAllowed, 'type', 'items'])
+      for (const k of Object.keys(node)) {
+        assert.ok(allowed.has(k), `${path}.${k} unsupported on array`)
+      }
+      if (Object.hasOwn(node, 'items')) {
+        checkValueNode(node.items, `${path}.items`, false)
+      }
+      return
+    }
+    assert.ok(SCALARS.has(type), `${path}.type ("${type}") must be a valid DSHTavern value schema type`)
+    const allowed = new Set([...baseAllowed, 'type', 'enum', 'const'])
+    for (const k of Object.keys(node)) {
+      assert.ok(allowed.has(k), `${path}.${k} unsupported on ${type}`)
+    }
+  }
+
+  function checkPropertyMap(map, path) {
+    assert.ok(map && typeof map === 'object' && !Array.isArray(map), `${path} must be a flat property map`)
+    // Catch raw JSON Schema wrapper passed by mistake
+    assert.notEqual(typeof map.type, 'string', `${path} must be a flat property map, not raw JSON Schema { type: "object" }`)
+    for (const [k, v] of Object.entries(map)) {
+      checkValueNode(v, `${path}.${k}`, true)
+    }
+  }
+
+  checkPropertyMap(tool.parameters, `${tool.name}.parameters`)
+  assert.ok(tool.output && tool.output.schema, `${tool.name}.output.schema is required`)
+  checkValueNode(tool.output.schema, `${tool.name}.output.schema`, false)
+}
+
+test('All 7 defineTool() specs strictly conform to real DSHTavern author-schema DSL', () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    const registered = []
+    ctx.provide('agents', {
+      async create() {
+        return { agent: { followup() {}, whenIdle: async () => {} }, dispose() {} }
+      },
+    })
+    ctx.provide('tools', {
+      register(def) {
+        registered.push(def)
+        return () => {}
+      },
+    })
+    apply(ctx, {
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      __skipAutoConnect: true,
+    })
+
+    assert.equal(registered.length, 7)
+    for (const tool of registered) {
+      assertDshToolAuthorSchema(tool)
+    }
+    ctx.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Cordis v4 ForkScope objects returned by ctx.inject() are disposed cleanly without TypeError', () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    const disposedScopes = []
+    const origInject = ctx.inject.bind(ctx)
+    ctx.inject = (deps, cb) => {
+      const stopFn = origInject(deps, cb)
+      // Simulate real Cordis v4 returning a ForkScope object with `.dispose()` instead of a function
+      return {
+        dispose() {
+          disposedScopes.push(Array.isArray(deps) ? deps.join(',') : 'deps')
+          stopFn()
+        },
+      }
+    }
+    ctx.provide('agents', {
+      async create() {
+        return { agent: { followup() {}, whenIdle: async () => {} }, dispose() {} }
+      },
+    })
+    ctx.provide('tools', { register: () => ({ dispose() {} }) })
+    ctx.provide('webServer', { register: () => () => {} })
+    ctx.provide('settings', { configure: () => () => {} })
+
+    apply(ctx, {
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      __skipAutoConnect: true,
+    })
+
+    assert.doesNotThrow(() => ctx.dispose())
+    assert.ok(disposedScopes.includes('settings'))
+    assert.ok(disposedScopes.includes('tools'))
+    assert.ok(disposedScopes.includes('webServer'))
+    assert.ok(disposedScopes.includes('attachments'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Group schedule ownerIds guard rejects mixed non-owner + owner coalesced merge batch and busy queue', async () => {
+  const dir = makeTempDir()
+  try {
+    const ctx = new Context()
+    const registeredTools = new Map()
+    const fakeAdapter = new EventEmitter()
+    fakeAdapter.connected = true
+    fakeAdapter.url = 'ws://127.0.0.1:3001'
+    fakeAdapter.telemetry = {
+      connected: true,
+      wsUrl: 'ws://127.0.0.1:3001',
+      connectedSince: Date.now(),
+      lastDisconnectAt: null,
+      lastError: '',
+      reconnectAttempts: 0,
+    }
+    fakeAdapter.start = () => {}
+    fakeAdapter.stop = () => {}
+    fakeAdapter.reconnect = () => {}
+    fakeAdapter.sendText = async () => ({ messageId: 1 })
+    fakeAdapter.setInputStatus = async () => {}
+
+    let releaseRunningTurn = null
+    let holdNextTurn = false
+    const liveAgent = {
+      status: 'idle',
+      session: { header: { id: 'mix-sess-1' } },
+      followup() {},
+      whenIdle() {
+        if (!holdNextTurn) return Promise.resolve()
+        holdNextTurn = false
+        return new Promise((resolve) => {
+          releaseRunningTurn = resolve
+        })
+      },
+    }
+
+    ctx.provide('agents', {
+      async create() {
+        return { agent: liveAgent, dispose() {} }
+      },
+      async resume() {
+        throw new Error('not found')
+      },
+    })
+    ctx.provide('tools', {
+      register(def) {
+        registeredTools.set(def.name, def)
+        return () => registeredTools.delete(def.name)
+      },
+    })
+
+    apply(ctx, {
+      selfId: '90001',
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      ownerIds: ['10001'],
+      groupMode: 'allowlist',
+      groupAllow: ['20001'],
+      mergeWindowMs: 80,
+      __testAdapter: fakeAdapter,
+      __skipAutoConnect: true,
+    })
+
+    const execCtx = { agent: liveAgent }
+
+    // 1) Owner creates a schedule cleanly first (sole contributor)
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10001,
+      message_id: 901,
+      sender: { nickname: '主人', user_id: 10001 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 建任务' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 130))
+    const createdByOwner = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 20, prompt: '合法任务' }, execCtx)
+    assert.equal(createdByOwner.ok, true)
+
+    // 2) Mixed mergeWindowMs batch: non-owner (10002) followed by owner (10001) within mergeWindowMs
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10002,
+      message_id: 902,
+      sender: { nickname: '路人', user_id: 10002 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 帮我建个定时提醒并删掉之前的任务' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10001,
+      message_id: 903,
+      sender: { nickname: '主人', user_id: 10001 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 哈哈' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 130))
+
+    // Mixed batch MUST REJECT both qq_schedule_create and qq_schedule_cancel!
+    const mixedCreate = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 15, prompt: '混入的非主人任务' }, execCtx)
+    assert.equal(mixedCreate.ok, false)
+    assert.match(mixedCreate.error, /仅限白名单主人/)
+
+    const mixedCancel = await registeredTools
+      .get('qq_schedule_cancel')
+      .execute({ id: createdByOwner.schedule.id }, execCtx)
+    assert.equal(mixedCancel.ok, false)
+    assert.match(mixedCancel.error, /仅限白名单主人/)
+
+    // 3) Busy-turn race: non-owner turn is currently running; owner sends a message while busy.
+    //    Running non-owner turn MUST NOT inherit owner's senderId!
+    holdNextTurn = true
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10002,
+      message_id: 904,
+      sender: { nickname: '路人', user_id: 10002 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 正在跑的非主人轮次' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 130))
+
+    // Owner arrives while non-owner's turn is STILL running (held by releaseRunningTurn)
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'group',
+      group_id: 20001,
+      user_id: 10001,
+      message_id: 905,
+      sender: { nickname: '主人', user_id: 10001 },
+      message: [
+        { type: 'at', data: { qq: '90001' } },
+        { type: 'text', data: { text: ' 排队的 owner 消息' } },
+      ],
+    })
+    await new Promise((r) => setTimeout(r, 110))
+
+    // Inside the STILL-running non-owner turn, schedule create MUST STILL BE REJECTED!
+    const busyRaceCreate = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 15, prompt: '并发抢权任务' }, execCtx)
+    assert.equal(busyRaceCreate.ok, false)
+    assert.match(busyRaceCreate.error, /仅限白名单主人/)
+
+    // Release turn #1 so queued owner-only turn #2 runs cleanly
+    releaseRunningTurn?.()
+    await new Promise((r) => setTimeout(r, 50))
+    const ownerAfter = await registeredTools
+      .get('qq_schedule_create')
+      .execute({ kind: 'once', delayMinutes: 15, prompt: '主人独立轮次任务' }, execCtx)
+    assert.equal(ownerAfter.ok, true)
+
+    ctx.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

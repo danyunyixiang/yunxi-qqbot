@@ -1,0 +1,5 @@
+# Bundle patch: mounts yunxi-qq-media into a DSH profile layer stack.
+# Profile-level cordis.patch.yml overrides cold paths and defaults for id: yunxi-qq-media.
+- insert:
+    - id: yunxi-qq-media
+      name: yunxi-qq-media

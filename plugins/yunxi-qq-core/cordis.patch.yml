@@ -1,0 +1,71 @@
+# yunxi-qq-core bundle patch
+# Keeps package.json.name, cordis.patch.yml name, and client.js ModuleLoader id identical.
+- insert:
+    - id: yunxi-qq-core
+      name: yunxi-qq-core
+      config:
+        wsUrl: ''
+        accessToken: ''
+        selfId: ''
+        reconnectMs: 5000
+
+        provider: ''
+        model: ''
+        reasoningEffort: ''
+        preset: ''
+
+        runtimeRoot: ''
+        workspaceRoot: ''
+        stateDir: ''
+        imageCacheDir: ''
+        isolateByPeer: true
+
+        ownerIds: []
+        ownerLabel: '主人'
+        requireMention: true
+        replyToPrivate: true
+        privateMode: 'allowlist'
+        privateAllow: []
+        groupMode: 'allowlist'
+        groupAllow: []
+        directPrompt: ''
+        groupPrompt: ''
+
+        mergeWindowMs: 5000
+        groupContextMaxMessages: 15
+        groupContextMaxAgeMinutes: 30
+        forwardMaxDepth: 2
+        forwardMaxMessages: 25
+        forwardMaxChars: 4000
+
+        maxTurnMs: 600000
+        textChunkLimit: 1500
+        splitDelayMs: 400
+        maxMessagesPerTurn: 6
+        dedupeWindowMs: 5000
+        showToolResults: false
+        chatLog: true
+
+        contextGuard: true
+        contextSwapRatio: 0.15
+        contextSwapMinTokens: 150000
+        contextMemoryKeep: 30
+
+        proactiveEnabled: true
+        proactiveGroupEnabled: false
+        proactiveSilentMinMs: 1800000
+        proactiveSilentMaxMs: 3000000
+        proactiveBackoffFactor: 1.8
+        proactiveMaxConsecutiveUnanswered: 2
+        proactiveMaxPerDay: 5
+        proactiveQuietHours: '23:00-08:00'
+
+        scheduleMisfireGraceMs: 600000
+        scheduleMaxPerPeer: 10
+        scheduleMaxTotal: 50
+
+        imageRatePrivateUnlimited: true
+        imageRateGroupGapSec: 30
+        imageRateGroupMaxPerHour: 10
+
+        debug: false

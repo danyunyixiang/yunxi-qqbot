@@ -1,0 +1,1131 @@
+/**
+ * yunxi-qq-core — browser settings console (zero-build ModuleLoader bundle).
+ * Registers "设置 → QQ 通道" via DSHTavern `settings.section` slot.
+ * Communicates strictly over same-origin `/api/yunxi-qq-core/*` routes.
+ */
+window.__ModuleLoader__.load({
+  id: 'yunxi-qq-core',
+  factory: (require) => {
+    const module = { exports: {} };
+    const exports = module.exports;
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
+
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useCallback } = React;
+
+    const PLUGIN_ID = 'yunxi-qq-core';
+    const API_BASE = '/api/yunxi-qq-core';
+
+    const CORE_ALLOWED_KEYS = [
+      'ownerIds', 'ownerLabel', 'requireMention', 'replyToPrivate',
+      'privateMode', 'privateAllow', 'groupMode', 'groupAllow',
+      'directPrompt', 'groupPrompt',
+      'mergeWindowMs', 'groupContextMaxMessages', 'groupContextMaxAgeMinutes',
+      'forwardMaxDepth', 'forwardMaxMessages', 'forwardMaxChars',
+      'maxTurnMs', 'textChunkLimit', 'splitDelayMs', 'maxMessagesPerTurn', 'dedupeWindowMs',
+      'showToolResults', 'chatLog',
+      'contextGuard', 'contextSwapRatio', 'contextSwapMinTokens', 'contextMemoryKeep',
+      'proactiveEnabled', 'proactiveGroupEnabled',
+      'proactiveSilentMinMs', 'proactiveSilentMaxMs', 'proactiveBackoffFactor',
+      'proactiveMaxConsecutiveUnanswered', 'proactiveMaxPerDay', 'proactiveQuietHours',
+      'scheduleMisfireGraceMs', 'scheduleMaxPerPeer', 'scheduleMaxTotal',
+      'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
+      'debug',
+    ];
+    const ALLOWED_KEY_SET = new Set(CORE_ALLOWED_KEYS);
+
+    const CSS = [
+      '.yqc-root{width:100%;max-width:820px;display:flex;flex-direction:column;gap:14px;padding:2px 0 18px;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);--yqc-accent:var(--dsw-alias-state-business-primary,#3964fe);--yqc-border:var(--dsw-alias-border-l2,rgba(128,128,128,.24));--yqc-bg:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.06));--yqc-input:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.1));--yqc-muted:var(--dsw-alias-label-tertiary,#8b95a5);--yqc-ok:#16a34a;--yqc-warn:#d97706;--yqc-err:var(--dsw-alias-state-error-primary,#dc2626)}',
+      '.yqc-root *{box-sizing:border-box;min-width:0}',
+      '.yqc-card{border:1px solid var(--yqc-border);border-radius:10px;background:var(--yqc-bg);padding:12px 14px;display:flex;flex-direction:column;gap:10px}',
+      '.yqc-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}',
+      '.yqc-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}',
+      '.yqc-subtitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit);margin-top:4px}',
+      '.yqc-hint{font-size:12px;color:var(--yqc-muted);margin:0;line-height:1.5}',
+      '.yqc-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
+      '.yqc-grow{flex:1;min-width:0}',
+      '.yqc-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}',
+      '.yqc-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}',
+      '@media (max-width:560px){.yqc-grid2,.yqc-grid3{grid-template-columns:1fr}}',
+      '.yqc-field{display:flex;flex-direction:column;gap:4px}',
+      '.yqc-label{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary,inherit)}',
+      '.yqc-input,.yqc-select,.yqc-textarea{width:100%;border:1px solid var(--yqc-border);border-radius:7px;background:var(--yqc-input);color:inherit;font:inherit;font-size:12px;padding:7px 9px;min-height:34px}',
+      '.yqc-textarea{min-height:74px;resize:vertical;line-height:1.5}',
+      '.yqc-input:focus,.yqc-select:focus,.yqc-textarea:focus{outline:none;border-color:var(--yqc-accent)}',
+      '.yqc-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}',
+      '.yqc-btn{border:1px solid var(--yqc-border);background:var(--yqc-input);color:inherit;border-radius:7px;padding:6px 12px;min-height:32px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}',
+      '.yqc-btn:hover:not(:disabled){border-color:var(--yqc-accent)}',
+      '.yqc-btn:disabled{opacity:.5;cursor:default}',
+      '.yqc-btn-primary{background:var(--yqc-accent);border-color:var(--yqc-accent);color:#fff}',
+      '.yqc-btn-danger{color:var(--yqc-err);border-color:rgba(220,38,38,.35)}',
+      '.yqc-btn-sm{padding:4px 9px;min-height:26px;font-size:11px}',
+      '.yqc-dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;flex:none;display:inline-block}',
+      '.yqc-dot-on{background:var(--yqc-ok);box-shadow:0 0 0 3px rgba(22,163,74,.2)}',
+      '.yqc-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid var(--yqc-border);background:var(--yqc-input);color:var(--yqc-muted)}',
+      '.yqc-badge-ok{color:var(--yqc-ok);border-color:rgba(22,163,74,.38);background:rgba(22,163,74,.1)}',
+      '.yqc-badge-warn{color:var(--yqc-warn);border-color:rgba(217,119,6,.42);background:rgba(217,119,6,.1)}',
+      '.yqc-badge-err{color:var(--yqc-err);border-color:rgba(220,38,38,.4);background:rgba(220,38,38,.1)}',
+      '.yqc-badge-accent{color:var(--yqc-accent);border-color:rgba(57,100,254,.38);background:rgba(57,100,254,.1)}',
+      '.yqc-banner{border-radius:9px;padding:10px 12px;border:1px solid var(--yqc-border);display:flex;flex-direction:column;gap:6px}',
+      '.yqc-banner-ok{border-color:rgba(22,163,74,.35);background:rgba(22,163,74,.07)}',
+      '.yqc-banner-warn{border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.1)}',
+      '.yqc-banner-info{border-color:var(--yqc-border);background:var(--yqc-bg)}',
+      '.yqc-kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}',
+      '.yqc-kv{padding:7px 9px;border-radius:7px;background:var(--yqc-input);border:1px solid var(--yqc-border);display:flex;flex-direction:column;gap:2px}',
+      '.yqc-kv-k{font-size:11px;color:var(--yqc-muted)}',
+      '.yqc-kv-v{font-size:12px;font-weight:500;word-break:break-all}',
+      '.yqc-list{display:flex;flex-direction:column;gap:8px}',
+      '.yqc-item{border:1px solid var(--yqc-border);border-radius:8px;padding:9px 11px;background:var(--yqc-input);display:flex;flex-direction:column;gap:6px}',
+      '.yqc-tabs{display:flex;flex-wrap:wrap;gap:6px}',
+      '.yqc-tab{border:1px solid var(--yqc-border);background:var(--yqc-bg);color:inherit;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}',
+      '.yqc-tab-active{border-color:var(--yqc-accent);background:var(--yqc-accent);color:#fff}',
+      '.yqc-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}',
+      '.yqc-switch{position:relative;width:36px;height:20px;border-radius:10px;border:0;background:rgba(128,128,128,.35);cursor:pointer;flex:none;padding:0;transition:background .15s}',
+      '.yqc-switch-on{background:var(--yqc-accent)}',
+      '.yqc-switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;display:block}',
+      '.yqc-switch-on span{left:18px}',
+      '.yqc-msg{font-size:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--yqc-border);background:var(--yqc-input);word-break:break-word}',
+      '.yqc-msg-ok{color:var(--yqc-ok);border-color:rgba(22,163,74,.38)}',
+      '.yqc-msg-warn{color:var(--yqc-warn);border-color:rgba(217,119,6,.42)}',
+      '.yqc-msg-err{color:var(--yqc-err);border-color:rgba(220,38,38,.4)}',
+      '.yqc-days{display:flex;flex-wrap:wrap;gap:6px}',
+      '.yqc-day{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:3px 7px;border:1px solid var(--yqc-border);border-radius:6px;cursor:pointer;background:var(--yqc-bg)}',
+      '.yqc-details{border-top:1px solid var(--yqc-border);padding-top:8px}',
+      '.yqc-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit);padding:4px 0}',
+      '.yqc-error-boundary{border:1px solid rgba(220,38,38,.45);border-radius:10px;padding:14px;background:rgba(220,38,38,.08);color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:8px}',
+      '.yqc-error-title{font-size:14px;font-weight:600;color:var(--dsw-alias-state-error-primary,#dc2626)}',
+      '.yqc-error-detail{font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}',
+    ].join('');
+
+    async function apiRequest(path, options) {
+      const opts = Object.assign({ credentials: 'same-origin' }, options || {});
+      const res = await fetch(API_BASE + path, opts);
+      let data = null;
+      const contentType = res.headers && typeof res.headers.get === 'function'
+        ? String(res.headers.get('content-type') || '')
+        : '';
+      if (contentType.includes('application/json')) {
+        data = await res.json().catch(() => null);
+      } else {
+        const text = await res.text().catch(() => '');
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          data = text ? { error: text.slice(0, 200) } : null;
+        }
+      }
+      if (!res.ok || (data && data.ok === false)) {
+        const why = (data && data.error)
+          ? String(data.error)
+          : res.status === 401
+            ? '未登录或无权限'
+            : res.status === 403
+              ? '请求被安全策略拦截'
+              : 'HTTP ' + res.status;
+        const err = new Error(why);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+      }
+      return data || {};
+    }
+
+    const apiGet = (path) => apiRequest(path, { method: 'GET' });
+    const apiPost = (path, body) => apiRequest(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const apiDelete = (path) => apiRequest(path, { method: 'DELETE' });
+
+    function toIdList(raw) {
+      return String(raw == null ? '' : raw)
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    function fromIdList(arr) {
+      return Array.isArray(arr) ? arr.join(', ') : '';
+    }
+
+    function formatTime(value) {
+      if (!value) return '—';
+      const d = typeof value === 'number' ? new Date(value) : new Date(String(value));
+      if (Number.isNaN(d.getTime())) return String(value);
+      return d.toLocaleString();
+    }
+
+    function formatDuration(ms) {
+      const n = Number(ms);
+      if (!Number.isFinite(n) || n <= 0) return '0s';
+      const sec = Math.floor(n / 1000);
+      const days = Math.floor(sec / 86400);
+      const hrs = Math.floor((sec % 86400) / 3600);
+      const mins = Math.floor((sec % 3600) / 60);
+      const rem = sec % 60;
+      const parts = [];
+      if (days) parts.push(days + 'd');
+      if (hrs) parts.push(hrs + 'h');
+      if (mins) parts.push(mins + 'm');
+      if (!parts.length || rem) parts.push(rem + 's');
+      return parts.join(' ');
+    }
+
+    function scopeLabel(scope) {
+      return scope === 'group' ? '群聊' : '私聊';
+    }
+
+    function scheduleKindLabel(kind) {
+      if (kind === 'once') return '一次性';
+      if (kind === 'interval') return '间隔周期';
+      if (kind === 'daily') return '每日';
+      if (kind === 'weekly') return '每周';
+      if (kind === 'cron') return 'Cron';
+      return String(kind || 'once');
+    }
+
+    function scheduleStatusBadge(status) {
+      if (status === 'active') return { cls: 'yqc-badge yqc-badge-ok', text: '运行中' };
+      if (status === 'completed') return { cls: 'yqc-badge yqc-badge-accent', text: '已完成' };
+      if (status === 'expired') return { cls: 'yqc-badge yqc-badge-warn', text: '已过期 (Misfire)' };
+      if (status === 'cancelled') return { cls: 'yqc-badge', text: '已取消' };
+      return { cls: 'yqc-badge', text: String(status || '未知') };
+    }
+
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { hasError: false, error: null };
+      }
+
+      static getDerivedStateFromError(error) {
+        return { hasError: true, error: error || new Error('界面渲染异常') };
+      }
+
+      componentDidCatch(error, info) {
+        if (typeof console !== 'undefined' && typeof console.error === 'function') {
+          console.error('[yunxi-qq-core] UI render error:', error, info);
+        }
+      }
+
+      render() {
+        if (this.state.hasError) {
+          const detail = this.state.error && this.state.error.message
+            ? String(this.state.error.message)
+            : String(this.state.error || '未知错误');
+          return h('div', { className: 'yqc-error-boundary', role: 'alert' },
+            h('div', { className: 'yqc-error-title' }, (this.props.title || 'QQ 通道') + ' 面板渲染出错'),
+            h('div', { className: 'yqc-hint' }, '错误已隔离，不会影响 DSH 其他设置页。'),
+            h('div', { className: 'yqc-error-detail' }, detail),
+            h('div', { className: 'yqc-row' },
+              h('button', {
+                type: 'button',
+                className: 'yqc-btn',
+                onClick: () => this.setState({ hasError: false, error: null }),
+              }, '重试渲染')));
+        }
+        return this.props.children;
+      }
+    }
+
+    function SwitchControl(props) {
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        'aria-checked': props.checked ? 'true' : 'false',
+        className: 'yqc-switch' + (props.checked ? ' yqc-switch-on' : ''),
+        disabled: Boolean(props.disabled),
+        onClick: () => !props.disabled && props.onChange(!props.checked),
+      }, h('span'));
+    }
+
+    function HardWallBanner(props) {
+      const wc = props.consistency;
+      const recentlyChanged = Boolean(props.whitelistChanged);
+      const checked = wc && wc.checked !== false;
+      const missing = Array.isArray(wc && wc.missingInMneme) ? wc.missingInMneme : [];
+      const extra = Array.isArray(wc && wc.extraInMneme) ? wc.extraInMneme : [];
+      const needsSync = Boolean(recentlyChanged || (wc && (wc.needsCaptureDeploy || wc.consistent === false)) || missing.length > 0 || extra.length > 0);
+
+      let bannerCls = 'yqc-banner yqc-banner-info';
+      let badgeCls = 'yqc-badge';
+      let badgeText = '硬墙状态：待检查';
+      if (needsSync) {
+        bannerCls = 'yqc-banner yqc-banner-warn';
+        badgeCls = 'yqc-badge yqc-badge-warn';
+        badgeText = '白名单与 dsh-mneme 硬墙不同步';
+      } else if (wc && checked && wc.consistent === true) {
+        bannerCls = 'yqc-banner yqc-banner-ok';
+        badgeCls = 'yqc-badge yqc-badge-ok';
+        badgeText = '白名单与 dsh-mneme 硬墙一致';
+      } else if (wc && wc.checked === false) {
+        badgeText = '未检测到 dsh-mneme 硬墙配置';
+      }
+
+      return h('div', { className: bannerCls, 'data-section': 'hardwall-banner' },
+        h('div', { className: 'yqc-card-head' },
+          h('div', { className: 'yqc-title' },
+            h('span', null, 'dsh-mneme 记忆硬墙一致性'),
+            h('span', { className: badgeCls }, badgeText)),
+          wc && Array.isArray(wc.expectedWorkspaces)
+            ? h('span', { className: 'yqc-hint' },
+                '当前预期工作区 ' + wc.expectedWorkspaces.length + ' 个 / mneme 已配置 ' + (Array.isArray(wc.configuredWorkspaces) ? wc.configuredWorkspaces.length : 0) + ' 个')
+            : null),
+        missing.length > 0
+          ? h('div', { className: 'yqc-hint' }, '尚未写入 dsh-mneme 硬墙：', h('span', { className: 'yqc-mono' }, missing.join(', ')))
+          : null,
+        extra.length > 0
+          ? h('div', { className: 'yqc-hint' }, 'dsh-mneme 硬墙多余项：', h('span', { className: 'yqc-mono' }, extra.join(', ')))
+          : null,
+        wc && wc.hint
+          ? h('p', { className: 'yqc-hint' }, String(wc.hint))
+          : null,
+        h('p', { className: 'yqc-hint' },
+          '重要提醒：修改 privateAllow / groupAllow 白名单后，请依次执行 ',
+          h('code', { className: 'yqc-mono' }, 'scripts/capture.ps1'),
+          ' 与 ',
+          h('code', { className: 'yqc-mono' }, 'scripts/deploy.ps1'),
+          '，以同步更新 dsh-mneme 的 scopeHardWallWorkspaces 记忆硬墙隔离！'));
+    }
+
+    const DEFAULT_NEW_SCHEDULE = {
+      scope: 'private',
+      peerId: '',
+      label: '',
+      kind: 'once',
+      mode: 'ai',
+      runAt: '',
+      delayMinutes: '30',
+      intervalMinutes: '60',
+      timeOfDay: '09:00',
+      daysOfWeek: [1, 2, 3, 4, 5],
+      cron: '0 9 * * *',
+      prompt: '',
+    };
+
+    const WEEKDAY_LABELS = [
+      { day: 0, label: '周日' },
+      { day: 1, label: '周一' },
+      { day: 2, label: '周二' },
+      { day: 3, label: '周三' },
+      { day: 4, label: '周四' },
+      { day: 5, label: '周五' },
+      { day: 6, label: '周六' },
+    ];
+
+    function CoreSettingsPanel() {
+      const [loading, setLoading] = useState(true);
+      const [status, setStatus] = useState(null);
+      const [sessions, setSessions] = useState([]);
+      const [ledgerPath, setLedgerPath] = useState('');
+      const [schedules, setSchedules] = useState([]);
+      const [scheduleLimits, setScheduleLimits] = useState(null);
+      const [scheduleFilter, setScheduleFilter] = useState('all');
+      const [overridesData, setOverridesData] = useState(null);
+      const [draft, setDraft] = useState({});
+      const [whitelistChanged, setWhitelistChanged] = useState(false);
+      const [resetTitles, setResetTitles] = useState({});
+      const [newSched, setNewSched] = useState(DEFAULT_NEW_SCHEDULE);
+      const [showCreateSched, setShowCreateSched] = useState(false);
+      const [busyKey, setBusyKey] = useState('');
+      const [feedback, setFeedback] = useState(null);
+
+      const loadAll = useCallback(async (quiet) => {
+        if (!quiet) setBusyKey('refresh');
+        try {
+          const [st, sess, sched, ov] = await Promise.all([
+            apiGet('/status'),
+            apiGet('/sessions'),
+            apiGet('/schedules'),
+            apiGet('/overrides'),
+          ]);
+          setStatus(st);
+          setSessions(Array.isArray(sess.sessions) ? sess.sessions : []);
+          setLedgerPath(String(sess.ledgerPath || ''));
+          setSchedules(Array.isArray(sched.schedules) ? sched.schedules : []);
+          setScheduleLimits(sched.limits || null);
+          setOverridesData(ov);
+          setLoading(false);
+        } catch (err) {
+          setLoading(false);
+          setFeedback({ tone: 'err', text: '加载 QQ 通道数据失败：' + String(err.message || err) });
+        } finally {
+          if (!quiet) setBusyKey('');
+        }
+      }, []);
+
+      useEffect(() => {
+        loadAll(true);
+      }, [loadAll]);
+
+      useEffect(() => {
+        const timer = setInterval(() => {
+          apiGet('/status').then((st) => setStatus(st)).catch(() => {});
+        }, 15000);
+        return () => clearInterval(timer);
+      }, []);
+
+      const handleReconnect = async () => {
+        setBusyKey('reconnect');
+        setFeedback(null);
+        try {
+          const res = await apiPost('/reconnect', {});
+          setFeedback({
+            tone: 'ok',
+            text: '已触发 OneBot WS 重连' + (res.wsUrl ? '（' + res.wsUrl + '）' : '') + '。',
+          });
+          setTimeout(() => { loadAll(true); }, 1000);
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '重连失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const handleResetSession = async (session) => {
+        const key = session.scope + ':' + session.peerId;
+        setBusyKey('reset:' + key);
+        setFeedback(null);
+        try {
+          const title = String(resetTitles[key] || '').trim();
+          const payload = { scope: session.scope, peerId: session.peerId };
+          if (title) payload.title = title;
+          const res = await apiPost('/sessions/reset', payload);
+          setResetTitles((prev) => {
+            const copy = Object.assign({}, prev);
+            delete copy[key];
+            return copy;
+          });
+          setFeedback({
+            tone: 'ok',
+            text: '已重置 ' + scopeLabel(session.scope) + ' ' + session.peerId + ' 至第 ' + (res.gen != null ? res.gen : '?') + ' 代' + (res.nextTitle ? '（' + res.nextTitle + '）' : '') + '。',
+          });
+          await loadAll(true);
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '重置会话失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const handleCreateSchedule = async (e) => {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        const peerId = String(newSched.peerId || '').trim();
+        const prompt = String(newSched.prompt || '').trim();
+        if (!peerId) {
+          setFeedback({ tone: 'warn', text: '请填写目标 QQ 号或群号。' });
+          return;
+        }
+        if (!prompt) {
+          setFeedback({ tone: 'warn', text: '请填写提醒内容或 AI 唤醒指令。' });
+          return;
+        }
+
+        const body = {
+          scope: newSched.scope === 'group' ? 'group' : 'private',
+          peerId,
+          kind: newSched.kind,
+          mode: newSched.mode === 'text' ? 'text' : 'ai',
+          prompt,
+        };
+        if (String(newSched.label || '').trim()) {
+          body.label = String(newSched.label).trim();
+        }
+
+        if (newSched.kind === 'once') {
+          if (String(newSched.runAt || '').trim()) {
+            const dt = new Date(newSched.runAt);
+            if (Number.isNaN(dt.getTime())) {
+              setFeedback({ tone: 'warn', text: '一次性触发时间格式无效。' });
+              return;
+            }
+            body.runAt = dt.toISOString();
+          } else {
+            const mins = Number(newSched.delayMinutes);
+            if (!Number.isFinite(mins) || mins <= 0) {
+              setFeedback({ tone: 'warn', text: '请设置触发时间或大于 0 的延迟分钟数。' });
+              return;
+            }
+            body.delayMinutes = mins;
+          }
+        } else if (newSched.kind === 'interval') {
+          const mins = Number(newSched.intervalMinutes);
+          if (!Number.isFinite(mins) || mins <= 0) {
+            setFeedback({ tone: 'warn', text: '间隔分钟数必须大于 0。' });
+            return;
+          }
+          body.intervalMinutes = mins;
+        } else if (newSched.kind === 'daily') {
+          body.timeOfDay = String(newSched.timeOfDay || '09:00').trim();
+        } else if (newSched.kind === 'weekly') {
+          body.timeOfDay = String(newSched.timeOfDay || '09:00').trim();
+          body.daysOfWeek = Array.isArray(newSched.daysOfWeek) ? newSched.daysOfWeek : [];
+          if (body.daysOfWeek.length === 0) {
+            setFeedback({ tone: 'warn', text: '每周任务请至少选择一个星期。' });
+            return;
+          }
+        } else if (newSched.kind === 'cron') {
+          const expr = String(newSched.cron || '').trim();
+          if (!expr) {
+            setFeedback({ tone: 'warn', text: '请填写 5 段 Cron 表达式。' });
+            return;
+          }
+          body.cron = expr;
+        }
+
+        setBusyKey('sched-create');
+        setFeedback(null);
+        try {
+          const res = await apiPost('/schedules', body);
+          setNewSched(Object.assign({}, DEFAULT_NEW_SCHEDULE, {
+            scope: newSched.scope,
+            peerId: newSched.peerId,
+          }));
+          setShowCreateSched(false);
+          setFeedback({
+            tone: 'ok',
+            text: '定时任务已创建（ID: ' + ((res.schedule && res.schedule.id) || 'ok') + '），立即原子落盘。',
+          });
+          await loadAll(true);
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '创建定时任务失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const handleDeleteSchedule = async (sched) => {
+        setBusyKey('sched-del:' + sched.id);
+        setFeedback(null);
+        try {
+          await apiDelete('/schedules/' + encodeURIComponent(sched.id));
+          setFeedback({ tone: 'ok', text: '已取消/删除定时任务 ' + sched.id + '。' });
+          await loadAll(true);
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '删除定时任务失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const values = (overridesData && overridesData.values) || {};
+      const consistency = (overridesData && overridesData.whitelistConsistency)
+        || (status && status.whitelistConsistency)
+        || null;
+
+      const getFieldVal = (key, fallback) => {
+        if (Object.prototype.hasOwnProperty.call(draft, key)) return draft[key];
+        const v = values[key];
+        return v === undefined || v === null ? fallback : v;
+      };
+
+      const setFieldVal = (key, val) => {
+        if (!ALLOWED_KEY_SET.has(key)) return;
+        setDraft((prev) => Object.assign({}, prev, { [key]: val }));
+      };
+
+      const dirtyKeys = Object.keys(draft).filter((k) => ALLOWED_KEY_SET.has(k));
+
+      const handleSaveOverrides = async () => {
+        if (dirtyKeys.length === 0) {
+          setFeedback({ tone: 'ok', text: '没有需要保存的改动。' });
+          return;
+        }
+        const patch = {};
+        const listKeys = new Set(['privateAllow', 'groupAllow', 'ownerIds']);
+        const boolKeys = new Set([
+          'requireMention', 'replyToPrivate', 'showToolResults', 'chatLog',
+          'contextGuard', 'proactiveEnabled', 'proactiveGroupEnabled',
+          'imageRatePrivateUnlimited', 'debug',
+        ]);
+        const numKeys = new Set([
+          'mergeWindowMs', 'groupContextMaxMessages', 'groupContextMaxAgeMinutes',
+          'forwardMaxDepth', 'forwardMaxMessages', 'forwardMaxChars',
+          'maxTurnMs', 'textChunkLimit', 'splitDelayMs', 'maxMessagesPerTurn', 'dedupeWindowMs',
+          'contextSwapRatio', 'contextSwapMinTokens', 'contextMemoryKeep',
+          'proactiveSilentMinMs', 'proactiveSilentMaxMs', 'proactiveBackoffFactor',
+          'proactiveMaxConsecutiveUnanswered', 'proactiveMaxPerDay',
+          'scheduleMisfireGraceMs', 'scheduleMaxPerPeer', 'scheduleMaxTotal',
+          'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
+        ]);
+
+        for (let i = 0; i < dirtyKeys.length; i += 1) {
+          const k = dirtyKeys[i];
+          const raw = draft[k];
+          if (listKeys.has(k)) {
+            patch[k] = Array.isArray(raw) ? raw : toIdList(raw);
+          } else if (boolKeys.has(k)) {
+            patch[k] = Boolean(raw);
+          } else if (numKeys.has(k)) {
+            const n = Number(raw);
+            if (!Number.isFinite(n)) {
+              setFeedback({ tone: 'warn', text: '字段 ' + k + ' 需要有效数字。' });
+              return;
+            }
+            patch[k] = n;
+          } else {
+            patch[k] = String(raw == null ? '' : raw);
+          }
+        }
+
+        setBusyKey('save-overrides');
+        setFeedback(null);
+        try {
+          const res = await apiPost('/overrides', { patch });
+          setOverridesData((prev) => Object.assign({}, prev || {}, {
+            values: res.values || values,
+            overrides: res.overrides || (prev && prev.overrides) || {},
+            file: res.file || (prev && prev.file) || '',
+            whitelistConsistency: res.whitelistConsistency || consistency,
+          }));
+          setDraft({});
+          const wlChanged = Boolean(res.whitelistChanged);
+          if (wlChanged) setWhitelistChanged(true);
+          setFeedback({
+            tone: wlChanged ? 'warn' : 'ok',
+            text: wlChanged
+              ? '热调参已保存（白名单已变更！请记得运行 scripts/capture.ps1 + scripts/deploy.ps1 同步 dsh-mneme 硬墙隔离）。'
+              : '热调参已保存并原子写入，即时生效（共更新 ' + (Array.isArray(res.appliedKeys) ? res.appliedKeys.length : dirtyKeys.length) + ' 项）。',
+          });
+          apiGet('/status').then((st) => setStatus(st)).catch(() => {});
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '保存热调参失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const renderText = (key, label, opts) => {
+        const o = opts || {};
+        return h('label', { className: 'yqc-field' },
+          h('span', { className: 'yqc-label' }, label),
+          h('input', {
+            className: 'yqc-input' + (o.mono ? ' yqc-mono' : ''),
+            type: o.type || 'text',
+            step: o.step,
+            min: o.min,
+            max: o.max,
+            placeholder: o.placeholder || '',
+            value: String(getFieldVal(key, o.fallback == null ? '' : o.fallback)),
+            onChange: (e) => setFieldVal(key, e.target.value),
+          }),
+          o.hint ? h('span', { className: 'yqc-hint' }, o.hint) : null);
+      };
+
+      const renderList = (key, label, opts) => {
+        const o = opts || {};
+        const val = Object.prototype.hasOwnProperty.call(draft, key)
+          ? String(draft[key])
+          : fromIdList(values[key]);
+        return h('label', { className: 'yqc-field' },
+          h('span', { className: 'yqc-label' }, label),
+          h('input', {
+            className: 'yqc-input yqc-mono',
+            type: 'text',
+            placeholder: o.placeholder || '用逗号分隔多个号码',
+            value: val,
+            onChange: (e) => setFieldVal(key, e.target.value),
+          }),
+          o.hint ? h('span', { className: 'yqc-hint' }, o.hint) : null);
+      };
+
+      const renderToggle = (key, label, hint, fallback) => h('div', { className: 'yqc-toggle-row' },
+        h('div', { className: 'yqc-grow' },
+          h('div', { className: 'yqc-label' }, label),
+          hint ? h('div', { className: 'yqc-hint' }, hint) : null),
+        h(SwitchControl, {
+          checked: Boolean(getFieldVal(key, Boolean(fallback))),
+          onChange: (next) => setFieldVal(key, next),
+        }));
+
+      const renderModeSelect = (key, label) => h('label', { className: 'yqc-field' },
+        h('span', { className: 'yqc-label' }, label),
+        h('select', {
+          className: 'yqc-select',
+          value: String(getFieldVal(key, 'allowlist')),
+          onChange: (e) => setFieldVal(key, e.target.value),
+        },
+          h('option', { value: 'allowlist' }, '白名单模式 (allowlist)'),
+          h('option', { value: 'open' }, '全部放行 (open)'),
+          h('option', { value: 'disabled' }, '完全关闭 (disabled)')));
+
+      const connected = Boolean(status && status.connected);
+      const filteredSchedules = schedules.filter((s) => {
+        if (scheduleFilter === 'active') return s.status === 'active';
+        if (scheduleFilter === 'inactive') return s.status !== 'active';
+        return true;
+      });
+
+      if (loading) {
+        return h('div', { className: 'yqc-root' },
+          h('div', { className: 'yqc-card' },
+            h('p', { className: 'yqc-hint' }, '正在加载 QQ 通道控制台数据...')));
+      }
+
+      return h('div', { className: 'yqc-root', 'data-plugin-view': PLUGIN_ID },
+        /* 1. Live WS Online Status & Reconnect Telemetry Card */
+        h('div', { className: 'yqc-card', 'data-section': 'ws-status' },
+          h('div', { className: 'yqc-card-head' },
+            h('div', { className: 'yqc-title' },
+              h('span', { className: 'yqc-dot' + (connected ? ' yqc-dot-on' : '') }),
+              h('span', null, connected ? 'OneBot WS 已在线' : 'OneBot WS 未连接'),
+              status && (status.selfName || status.selfId)
+                ? h('span', { className: 'yqc-badge' },
+                    status.selfName
+                      ? status.selfName + ' (' + (status.selfId || '') + ')'
+                      : String(status.selfId))
+                : h('span', { className: 'yqc-badge' }, '未登录')),
+            h('div', { className: 'yqc-row' },
+              h('button', {
+                type: 'button',
+                className: 'yqc-btn yqc-btn-sm',
+                disabled: busyKey === 'refresh',
+                onClick: () => loadAll(false),
+              }, busyKey === 'refresh' ? '刷新中...' : '刷新状态'),
+              h('button', {
+                type: 'button',
+                className: 'yqc-btn yqc-btn-sm',
+                disabled: busyKey === 'reconnect',
+                onClick: handleReconnect,
+              }, busyKey === 'reconnect' ? '重连中...' : '重连 WS'))),
+          h('div', { className: 'yqc-kv-grid' },
+            h('div', { className: 'yqc-kv' },
+              h('span', { className: 'yqc-kv-k' }, 'WS 地址（只读冷配置）'),
+              h('span', { className: 'yqc-kv-v yqc-mono' }, (status && status.wsUrl) || '—')),
+            h('div', { className: 'yqc-kv' },
+              h('span', { className: 'yqc-kv-k' }, '在线时长 / 连接时间'),
+              h('span', { className: 'yqc-kv-v' },
+                connected
+                  ? formatDuration(status && status.uptimeMs) + ' · ' + formatTime(status && status.connectedSince)
+                  : '未连接')),
+            h('div', { className: 'yqc-kv' },
+              h('span', { className: 'yqc-kv-k' }, '重连次数 / 上次断开'),
+              h('span', { className: 'yqc-kv-v' },
+                String((status && status.reconnectAttempts) || 0) + ' 次 · ' + formatTime(status && status.lastDisconnectAt))),
+            h('div', { className: 'yqc-kv' },
+              h('span', { className: 'yqc-kv-k' }, '活跃会话 / 定时任务'),
+              h('span', { className: 'yqc-kv-v' },
+                String((status && status.activeSessions) || sessions.length) + ' 会话 / ' + String((status && status.schedulesCount) || schedules.length) + ' 任务'))),
+          status && status.lastError
+            ? h('div', { className: 'yqc-msg yqc-msg-err' }, '最近连接异常：' + String(status.lastError))
+            : null,
+          feedback
+            ? h('div', {
+                className: 'yqc-msg ' + (feedback.tone === 'ok' ? 'yqc-msg-ok' : feedback.tone === 'warn' ? 'yqc-msg-warn' : 'yqc-msg-err'),
+                role: 'status',
+              }, feedback.text)
+            : null),
+
+        /* 2. Hard-wall Consistency Banner */
+        h(HardWallBanner, { consistency, whitelistChanged }),
+
+        /* 3. Active Sessions List + One-Click /reset */
+        h('div', { className: 'yqc-card', 'data-section': 'sessions' },
+          h('div', { className: 'yqc-card-head' },
+            h('div', { className: 'yqc-title' },
+              h('span', null, '活跃会话账本'),
+              h('span', { className: 'yqc-badge' }, sessions.length + ' 条')),
+            ledgerPath ? h('span', { className: 'yqc-hint yqc-mono' }, ledgerPath) : null),
+          sessions.length === 0
+            ? h('p', { className: 'yqc-hint' }, '当前暂无已登记的 QQ 会话，收到消息后将自动建账。')
+            : h('div', { className: 'yqc-list' },
+                sessions.map((s) => {
+                  const key = s.scope + ':' + s.peerId;
+                  const resetting = busyKey === 'reset:' + key;
+                  return h('div', { key, className: 'yqc-item' },
+                    h('div', { className: 'yqc-card-head' },
+                      h('div', { className: 'yqc-row' },
+                        h('span', { className: 'yqc-badge yqc-badge-accent' }, scopeLabel(s.scope)),
+                        h('strong', { className: 'yqc-mono' }, String(s.peerId)),
+                        s.label ? h('span', { className: 'yqc-hint' }, String(s.label)) : null,
+                        h('span', { className: 'yqc-badge' }, '第 ' + String(s.gen == null ? 0 : s.gen) + ' 代'),
+                        s.busy ? h('span', { className: 'yqc-badge yqc-badge-warn' }, '生成中') : null,
+                        s.active ? h('span', { className: 'yqc-badge yqc-badge-ok' }, '在线') : null),
+                      h('div', { className: 'yqc-row' },
+                        h('input', {
+                          className: 'yqc-input',
+                          style: { width: '130px', minHeight: '26px', padding: '3px 7px' },
+                          type: 'text',
+                          placeholder: '可选新标题',
+                          value: resetTitles[key] || '',
+                          onChange: (e) => setResetTitles((prev) => Object.assign({}, prev, { [key]: e.target.value })),
+                        }),
+                        h('button', {
+                          type: 'button',
+                          className: 'yqc-btn yqc-btn-sm yqc-btn-danger',
+                          disabled: resetting,
+                          onClick: () => handleResetSession(s),
+                        }, resetting ? '重置中...' : '一键 /reset'))),
+                    h('div', { className: 'yqc-row' },
+                      h('span', { className: 'yqc-hint yqc-mono', title: String(s.sessionId || '') },
+                        'sessionId: ' + (s.sessionId ? String(s.sessionId).slice(0, 24) : '未创建')),
+                      h('span', { className: 'yqc-hint' }, '轮次: ' + String(s.turns || 0)),
+                      s.promptTokens
+                        ? h('span', { className: 'yqc-hint' },
+                            'Token: ' + s.promptTokens + (s.contextWindow ? ' / ' + s.contextWindow : ''))
+                        : null,
+                      h('span', { className: 'yqc-hint' }, '最近活跃: ' + formatTime(s.lastActive))));
+                }))),
+
+        /* 4. Persistent Schedules CRUD */
+        h('div', { className: 'yqc-card', 'data-section': 'schedules' },
+          h('div', { className: 'yqc-card-head' },
+            h('div', { className: 'yqc-title' },
+              h('span', null, '持久化定时任务'),
+              h('span', { className: 'yqc-badge' }, schedules.length + ' 条')),
+            h('div', { className: 'yqc-row' },
+              h('div', { className: 'yqc-tabs' },
+                [
+                  { id: 'all', text: '全部' },
+                  { id: 'active', text: '运行中' },
+                  { id: 'inactive', text: '已结束' },
+                ].map((tab) => h('button', {
+                  key: tab.id,
+                  type: 'button',
+                  className: 'yqc-tab' + (scheduleFilter === tab.id ? ' yqc-tab-active' : ''),
+                  onClick: () => setScheduleFilter(tab.id),
+                }, tab.text))),
+              h('button', {
+                type: 'button',
+                className: 'yqc-btn yqc-btn-sm yqc-btn-primary',
+                onClick: () => setShowCreateSched((prev) => !prev),
+              }, showCreateSched ? '收起新建表单' : '+ 新建定时任务'))),
+          scheduleLimits
+            ? h('p', { className: 'yqc-hint' },
+                '配额上限：总计 ' + scheduleLimits.maxTotal + ' 条 / 单会话 ' + scheduleLimits.maxPerPeer + ' 条 · 离线 Misfire 宽限 ' + formatDuration(scheduleLimits.misfireGraceMs))
+            : null,
+          showCreateSched
+            ? h('form', { className: 'yqc-item', onSubmit: handleCreateSchedule },
+                h('div', { className: 'yqc-subtitle' }, '创建新的持久化定时任务'),
+                h('div', { className: 'yqc-grid3' },
+                  h('label', { className: 'yqc-field' },
+                    h('span', { className: 'yqc-label' }, '会话类型'),
+                    h('select', {
+                      className: 'yqc-select',
+                      value: newSched.scope,
+                      onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { scope: e.target.value })),
+                    },
+                      h('option', { value: 'private' }, '私聊 (private)'),
+                      h('option', { value: 'group' }, '群聊 (group)'))),
+                  h('label', { className: 'yqc-field' },
+                    h('span', { className: 'yqc-label' }, '目标 QQ / 群号'),
+                    h('input', {
+                      className: 'yqc-input yqc-mono',
+                      type: 'text',
+                      placeholder: '输入白名单 QQ 号或群号',
+                      value: newSched.peerId,
+                      onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { peerId: e.target.value })),
+                    })),
+                  h('label', { className: 'yqc-field' },
+                    h('span', { className: 'yqc-label' }, '备注名称（可选）'),
+                    h('input', {
+                      className: 'yqc-input',
+                      type: 'text',
+                      placeholder: '例如：早安问候',
+                      value: newSched.label,
+                      onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { label: e.target.value })),
+                    }))),
+                h('div', { className: 'yqc-grid2' },
+                  h('label', { className: 'yqc-field' },
+                    h('span', { className: 'yqc-label' }, '调度类型'),
+                    h('select', {
+                      className: 'yqc-select',
+                      value: newSched.kind,
+                      onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { kind: e.target.value })),
+                    },
+                      h('option', { value: 'once' }, '一次性 (once)'),
+                      h('option', { value: 'interval' }, '固定间隔 (interval)'),
+                      h('option', { value: 'daily' }, '每日定时 (daily)'),
+                      h('option', { value: 'weekly' }, '每周定时 (weekly)'),
+                      h('option', { value: 'cron' }, 'Cron 表达式 (cron)'))),
+                  h('label', { className: 'yqc-field' },
+                    h('span', { className: 'yqc-label' }, '触发模式'),
+                    h('select', {
+                      className: 'yqc-select',
+                      value: newSched.mode,
+                      onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { mode: e.target.value })),
+                    },
+                      h('option', { value: 'ai' }, 'AI 唤醒模式（按人设自然开口）'),
+                      h('option', { value: 'text' }, '纯文本直发模式（零 Token）')))),
+                newSched.kind === 'once'
+                  ? h('div', { className: 'yqc-grid2' },
+                      h('label', { className: 'yqc-field' },
+                        h('span', { className: 'yqc-label' }, '指定触发时间（优先）'),
+                        h('input', {
+                          className: 'yqc-input',
+                          type: 'datetime-local',
+                          value: newSched.runAt,
+                          onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { runAt: e.target.value })),
+                        })),
+                      h('label', { className: 'yqc-field' },
+                        h('span', { className: 'yqc-label' }, '或延迟分钟数（留空时间时生效）'),
+                        h('input', {
+                          className: 'yqc-input',
+                          type: 'number',
+                          min: '1',
+                          value: newSched.delayMinutes,
+                          onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { delayMinutes: e.target.value })),
+                        })))
+                  : null,
+                newSched.kind === 'interval'
+                  ? h('label', { className: 'yqc-field' },
+                      h('span', { className: 'yqc-label' }, '重复间隔（分钟）'),
+                      h('input', {
+                        className: 'yqc-input',
+                        type: 'number',
+                        min: '1',
+                        value: newSched.intervalMinutes,
+                        onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { intervalMinutes: e.target.value })),
+                      }))
+                  : null,
+                newSched.kind === 'daily' || newSched.kind === 'weekly'
+                  ? h('label', { className: 'yqc-field' },
+                      h('span', { className: 'yqc-label' }, '触发时刻 (HH:mm)'),
+                      h('input', {
+                        className: 'yqc-input yqc-mono',
+                        type: 'time',
+                        value: newSched.timeOfDay,
+                        onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { timeOfDay: e.target.value })),
+                      }))
+                  : null,
+                newSched.kind === 'weekly'
+                  ? h('div', { className: 'yqc-field' },
+                      h('span', { className: 'yqc-label' }, '选择星期'),
+                      h('div', { className: 'yqc-days' },
+                        WEEKDAY_LABELS.map((w) => {
+                          const checked = Array.isArray(newSched.daysOfWeek) && newSched.daysOfWeek.includes(w.day);
+                          return h('label', { key: w.day, className: 'yqc-day' },
+                            h('input', {
+                              type: 'checkbox',
+                              checked,
+                              onChange: () => {
+                                setNewSched((prev) => {
+                                  const cur = Array.isArray(prev.daysOfWeek) ? prev.daysOfWeek : [];
+                                  const next = cur.includes(w.day)
+                                    ? cur.filter((d) => d !== w.day)
+                                    : cur.concat([w.day]).sort();
+                                  return Object.assign({}, prev, { daysOfWeek: next });
+                                });
+                              },
+                            }),
+                            h('span', null, w.label));
+                        })))
+                  : null,
+                newSched.kind === 'cron'
+                  ? h('label', { className: 'yqc-field' },
+                      h('span', { className: 'yqc-label' }, '5 段 Cron 表达式（分 时 日 月 周）'),
+                      h('input', {
+                        className: 'yqc-input yqc-mono',
+                        type: 'text',
+                        placeholder: '0 9 * * *',
+                        value: newSched.cron,
+                        onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { cron: e.target.value })),
+                      }))
+                  : null,
+                h('label', { className: 'yqc-field' },
+                  h('span', { className: 'yqc-label' }, newSched.mode === 'text' ? '直发提醒文案' : 'AI 唤醒提示词'),
+                  h('textarea', {
+                    className: 'yqc-textarea',
+                    placeholder: newSched.mode === 'text' ? '到点直接发送给对方的纯文本内容' : '告诉 AI 到点后应该自然提起的话题或提醒事项',
+                    value: newSched.prompt,
+                    onChange: (e) => setNewSched((prev) => Object.assign({}, prev, { prompt: e.target.value })),
+                  })),
+                h('div', { className: 'yqc-row' },
+                  h('button', {
+                    type: 'submit',
+                    className: 'yqc-btn yqc-btn-primary',
+                    disabled: busyKey === 'sched-create',
+                  }, busyKey === 'sched-create' ? '创建中...' : '确认创建'),
+                  h('button', {
+                    type: 'button',
+                    className: 'yqc-btn',
+                    onClick: () => setShowCreateSched(false),
+                  }, '取消')))
+            : null,
+          filteredSchedules.length === 0
+            ? h('p', { className: 'yqc-hint' }, '当前筛选下没有定时任务。')
+            : h('div', { className: 'yqc-list' },
+                filteredSchedules.map((sc) => {
+                  const badge = scheduleStatusBadge(sc.status);
+                  const deleting = busyKey === 'sched-del:' + sc.id;
+                  return h('div', { key: sc.id, className: 'yqc-item' },
+                    h('div', { className: 'yqc-card-head' },
+                      h('div', { className: 'yqc-row' },
+                        h('span', { className: badge.cls }, badge.text),
+                        h('span', { className: 'yqc-badge yqc-badge-accent' }, scopeLabel(sc.scope) + ' ' + sc.peerId),
+                        h('span', { className: 'yqc-badge' }, scheduleKindLabel(sc.kind)),
+                        h('span', { className: 'yqc-badge' }, sc.mode === 'text' ? '纯文本' : 'AI 唤醒'),
+                        sc.label ? h('span', { className: 'yqc-hint' }, sc.label) : null),
+                      h('button', {
+                        type: 'button',
+                        className: 'yqc-btn yqc-btn-sm yqc-btn-danger',
+                        disabled: deleting || sc.status === 'cancelled',
+                        onClick: () => handleDeleteSchedule(sc),
+                      }, deleting ? '处理中...' : (sc.status === 'cancelled' ? '已取消' : '取消任务'))),
+                    h('div', null, String(sc.prompt || '')),
+                    h('div', { className: 'yqc-row' },
+                      h('span', { className: 'yqc-hint yqc-mono' }, 'ID: ' + sc.id),
+                      h('span', { className: 'yqc-hint' }, '下次触发: ' + formatTime(sc.nextRunAt)),
+                      sc.lastRunAt ? h('span', { className: 'yqc-hint' }, '上次执行: ' + formatTime(sc.lastRunAt)) : null,
+                      h('span', { className: 'yqc-hint' }, '已触发: ' + String(sc.runCount || 0) + ' 次')),
+                    sc.misfireReason
+                      ? h('div', { className: 'yqc-msg yqc-msg-warn' }, 'Misfire 说明：' + String(sc.misfireReason))
+                      : null);
+                }))),
+
+        /* 5. Hot-Tuning Settings Form (strict 42-key whitelist) */
+        h('div', { className: 'yqc-card', 'data-section': 'hot-overrides' },
+          h('div', { className: 'yqc-card-head' },
+            h('div', { className: 'yqc-title' },
+              h('span', null, '热调参设置（即时生效，原子落盘）'),
+              dirtyKeys.length > 0
+                ? h('span', { className: 'yqc-badge yqc-badge-warn' }, dirtyKeys.length + ' 项未保存')
+                : h('span', { className: 'yqc-badge yqc-badge-ok' }, '已同步')),
+            overridesData && overridesData.file
+              ? h('span', { className: 'yqc-hint yqc-mono' }, String(overridesData.file))
+              : null),
+          h('p', { className: 'yqc-hint' },
+            '仅暴露热调参白名单字段，严禁写入 Token、WS 地址、本机路径或模型冷架构参数。'),
+
+          h('div', { className: 'yqc-subtitle' }, '白名单与权限'),
+          h('div', { className: 'yqc-grid2' },
+            renderModeSelect('privateMode', '私聊接入模式'),
+            renderList('privateAllow', '私聊白名单 (privateAllow)', { hint: '改动后需 capture + deploy 同步记忆硬墙' })),
+          h('div', { className: 'yqc-grid2' },
+            renderModeSelect('groupMode', '群聊接入模式'),
+            renderList('groupAllow', '群聊白名单 (groupAllow)', { hint: '改动后需 capture + deploy 同步记忆硬墙' })),
+          h('div', { className: 'yqc-grid2' },
+            renderList('ownerIds', '主人 QQ 列表 (ownerIds)', { hint: '群内斜杠命令与定时管理仅限主人' }),
+            renderText('ownerLabel', '群内主人称呼', { placeholder: '主人' })),
+          renderToggle('requireMention', '群聊需 @ 或引用才触发 (requireMention)', '关闭则监听白名单群所有消息', true),
+          renderToggle('replyToPrivate', '启用私聊自动回复 (replyToPrivate)', '关闭后将不再回复任何私聊消息', true),
+
+          h('div', { className: 'yqc-subtitle' }, '连发合并与群聊背景缓冲'),
+          h('div', { className: 'yqc-grid3' },
+            renderText('mergeWindowMs', '连发合并窗口 (ms)', { type: 'number', min: '0', fallback: 5000 }),
+            renderText('groupContextMaxMessages', '群背景缓存最大条数', { type: 'number', min: '0', fallback: 15 }),
+            renderText('groupContextMaxAgeMinutes', '群背景最长保留 (分钟)', { type: 'number', min: '1', fallback: 30 })),
+
+          h('div', { className: 'yqc-subtitle' }, '冷场主动开口（自适应退避）'),
+          renderToggle('proactiveEnabled', '启用私聊冷场主动开口 (proactiveEnabled)', '按退避策略随机抖动，连续未回自动暂停', true),
+          renderToggle('proactiveGroupEnabled', '允许群聊主动开口 (proactiveGroupEnabled)', '默认关闭以避免群内刷屏', false),
+          h('div', { className: 'yqc-grid3' },
+            renderText('proactiveSilentMinMs', '首次冷场最短 (ms)', { type: 'number', min: '60000', fallback: 1800000 }),
+            renderText('proactiveSilentMaxMs', '首次冷场最长 (ms)', { type: 'number', min: '60000', fallback: 3000000 }),
+            renderText('proactiveBackoffFactor', '退避倍增系数', { type: 'number', step: '0.1', min: '1', fallback: 1.8 })),
+          h('div', { className: 'yqc-grid3' },
+            renderText('proactiveMaxConsecutiveUnanswered', '连续未回暂停次数', { type: 'number', min: '1', fallback: 2 }),
+            renderText('proactiveMaxPerDay', '每日主动上限', { type: 'number', min: '0', fallback: 5 }),
+            renderText('proactiveQuietHours', '静默时段 (HH:mm-HH:mm)', { mono: true, placeholder: '23:00-08:00', fallback: '23:00-08:00' })),
+
+          h('div', { className: 'yqc-subtitle' }, '上下文守卫与平滑交接'),
+          renderToggle('contextGuard', '启用高 Token 自动交接 (contextGuard)', '超过阈值时平滑开启新会话并注入交接摘要', true),
+          h('div', { className: 'yqc-grid3' },
+            renderText('contextSwapRatio', '窗口触发比例 (0~1)', { type: 'number', step: '0.01', min: '0.05', max: '0.95', fallback: 0.15 }),
+            renderText('contextSwapMinTokens', '最小触发 Token 数', { type: 'number', min: '1000', fallback: 150000 }),
+            renderText('contextMemoryKeep', '交接保留轮数', { type: 'number', min: '1', fallback: 30 })),
+
+          h('div', { className: 'yqc-subtitle' }, '发图速率限制'),
+          renderToggle('imageRatePrivateUnlimited', '私聊发图不限速 (imageRatePrivateUnlimited)', '开启后私聊发图和表情包不受群限流影响', true),
+          h('div', { className: 'yqc-grid2' },
+            renderText('imageRateGroupGapSec', '群聊发图最小间隔 (秒)', { type: 'number', min: '0', fallback: 30 }),
+            renderText('imageRateGroupMaxPerHour', '群聊每小时发图上限', { type: 'number', min: '0', fallback: 10 })),
+
+          h('details', { className: 'yqc-details' },
+            h('summary', null, '高级热调参数（补充提示词、合并转发上限、出站切分、定时配额与调试）'),
+            h('div', { className: 'yqc-list', style: { paddingTop: '10px' } },
+              h('label', { className: 'yqc-field' },
+                h('span', { className: 'yqc-label' }, '私聊补充提示词 (directPrompt)'),
+                h('textarea', {
+                  className: 'yqc-textarea',
+                  value: String(getFieldVal('directPrompt', '')),
+                  onChange: (e) => setFieldVal('directPrompt', e.target.value),
+                })),
+              h('label', { className: 'yqc-field' },
+                h('span', { className: 'yqc-label' }, '群聊补充提示词 (groupPrompt)'),
+                h('textarea', {
+                  className: 'yqc-textarea',
+                  value: String(getFieldVal('groupPrompt', '')),
+                  onChange: (e) => setFieldVal('groupPrompt', e.target.value),
+                })),
+              h('div', { className: 'yqc-grid3' },
+                renderText('forwardMaxDepth', '合并转发最大嵌套层数', { type: 'number', min: '1', max: '5', fallback: 2 }),
+                renderText('forwardMaxMessages', '合并转发最大条数', { type: 'number', min: '1', fallback: 25 }),
+                renderText('forwardMaxChars', '合并转发最大字数', { type: 'number', min: '200', fallback: 4000 })),
+              h('div', { className: 'yqc-grid3' },
+                renderText('maxTurnMs', '单轮最大耗时 (ms)', { type: 'number', min: '10000', fallback: 600000 }),
+                renderText('textChunkLimit', '单条最大字数', { type: 'number', min: '100', fallback: 1500 }),
+                renderText('splitDelayMs', '分段发送间隔 (ms)', { type: 'number', min: '0', fallback: 400 })),
+              h('div', { className: 'yqc-grid2' },
+                renderText('maxMessagesPerTurn', '单轮最大消息条数', { type: 'number', min: '1', fallback: 6 }),
+                renderText('dedupeWindowMs', '重复消息去重窗口 (ms)', { type: 'number', min: '0', fallback: 5000 })),
+              h('div', { className: 'yqc-grid3' },
+                renderText('scheduleMisfireGraceMs', '定时 Misfire 宽限 (ms)', { type: 'number', min: '0', fallback: 600000 }),
+                renderText('scheduleMaxPerPeer', '单会话最大定时数', { type: 'number', min: '1', fallback: 10 }),
+                renderText('scheduleMaxTotal', '全局最大定时数', { type: 'number', min: '1', fallback: 50 })),
+              renderToggle('showToolResults', '在调试中输出工具结果 (showToolResults)', '', false),
+              renderToggle('chatLog', '落盘聊天记录 Markdown (chatLog)', '按日期写入 workspace/<peer>/聊天记录/', true),
+              renderToggle('debug', '启用详细调试日志 (debug)', '', false))),
+
+          h('div', { className: 'yqc-row', style: { paddingTop: '8px', borderTop: '1px solid var(--yqc-border)' } },
+            h('button', {
+              type: 'button',
+              className: 'yqc-btn yqc-btn-primary',
+              disabled: busyKey === 'save-overrides' || dirtyKeys.length === 0,
+              onClick: handleSaveOverrides,
+            }, busyKey === 'save-overrides' ? '保存中...' : '保存热调参'),
+            h('button', {
+              type: 'button',
+              className: 'yqc-btn',
+              disabled: dirtyKeys.length === 0,
+              onClick: () => setDraft({}),
+            }, '放弃修改'))));
+    }
+
+    const inject = ['slots'];
+
+    function apply(ctx) {
+      if (typeof document !== 'undefined') {
+        const injectStyle = () => {
+          if (document.querySelector('style[data-plugin-css="' + PLUGIN_ID + '"]')) return () => {};
+          const style = document.createElement('style');
+          style.setAttribute('data-plugin', PLUGIN_ID);
+          style.setAttribute('data-plugin-css', PLUGIN_ID);
+          style.textContent = CSS;
+          document.head.appendChild(style);
+          return () => style.remove();
+        };
+        if (typeof ctx.effect === 'function') {
+          ctx.effect(injectStyle, PLUGIN_ID + ': styles');
+        } else {
+          injectStyle();
+        }
+      }
+
+      const slots = ctx.slots || (typeof ctx.get === 'function' ? ctx.get('slots') : undefined);
+      if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
+        if (typeof console !== 'undefined' && typeof console.error === 'function') {
+          console.error('[yunxi-qq-core] slots service unavailable; settings section not registered');
+        }
+        return;
+      }
+
+      slots.inject('settings.section', () => slots.register(
+        {
+          name: 'settings.section',
+          id: PLUGIN_ID,
+          order: 40,
+          label: () => 'QQ 通道',
+        },
+        (props) => h(ErrorBoundary, { title: 'QQ 通道' }, h(CoreSettingsPanel, props)),
+      ));
+    }
+
+    exports.name = PLUGIN_ID;
+    exports.inject = inject;
+    exports.apply = apply;
+    return module.exports;
+  },
+});
