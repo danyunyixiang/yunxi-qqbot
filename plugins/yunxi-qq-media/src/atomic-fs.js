@@ -8,8 +8,8 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises';
-import { dirname, extname, join } from 'node:path';
+import { mkdir, open, readdir, rename, rmdir, stat, unlink } from 'node:fs/promises';
+import { dirname, extname, join, resolve } from 'node:path';
 
 /**
  * Crash-safe atomic text write (tmp + fsync + rename).
@@ -130,27 +130,67 @@ export async function listFilesRecursive(rootDir, extSet = null) {
 }
 
 /**
- * Keep at most `maxFiles` newest files under rootDir matching extSet; prune oldest files.
+ * Recursively remove empty subdirectories bottom-up under `rootDir`,
+ * strictly NEVER deleting `rootDir` itself.
+ */
+export async function removeEmptySubdirs(rootDir) {
+  if (!rootDir) return 0;
+  const absRoot = resolve(rootDir);
+  let removedDirs = 0;
+
+  async function walk(dir, isRoot) {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (ent.isDirectory()) {
+        await walk(join(dir, ent.name), false);
+      }
+    }
+    if (isRoot || resolve(dir) === absRoot) return;
+    try {
+      const remaining = await readdir(dir);
+      if (remaining.length === 0) {
+        await rmdir(dir);
+        removedDirs += 1;
+      }
+    } catch {
+      // Ignore non-empty or concurrent race
+    }
+  }
+
+  await walk(rootDir, true);
+  return removedDirs;
+}
+
+/**
+ * Keep at most `maxFiles` newest files under rootDir matching extSet; prune oldest files
+ * and clean up any subdirectories that become empty (never deleting rootDir itself).
  */
 export async function pruneCacheDir(rootDir, maxFiles, extSet = null) {
   const limit = Number(maxFiles);
   if (!Number.isFinite(limit) || limit <= 0) return 0;
   try {
     const files = await listFilesRecursive(rootDir, extSet);
-    if (files.length <= limit) return 0;
-    files.sort((a, b) => a.mtime - b.mtime);
-    const toDelete = files.slice(0, Math.max(0, files.length - limit));
     let removed = 0;
-    await Promise.all(
-      toDelete.map(async (item) => {
-        try {
-          await unlink(item.full);
-          removed += 1;
-        } catch {
-          // Ignore individual unlink failures
-        }
-      }),
-    );
+    if (files.length > limit) {
+      files.sort((a, b) => a.mtime - b.mtime);
+      const toDelete = files.slice(0, Math.max(0, files.length - limit));
+      await Promise.all(
+        toDelete.map(async (item) => {
+          try {
+            await unlink(item.full);
+            removed += 1;
+          } catch {
+            // Ignore individual unlink failures
+          }
+        }),
+      );
+    }
+    await removeEmptySubdirs(rootDir);
     return removed;
   } catch {
     return 0;

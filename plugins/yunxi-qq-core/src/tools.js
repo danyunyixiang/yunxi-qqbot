@@ -1,7 +1,12 @@
+import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { loadInboundImages } from './attachments.js'
+import { peerDirName } from './workspace.js'
+
+const MAX_FORWARD_IMAGES_PER_TURN = 3
 
 /**
- * Registers the exact 7 streamlined AI tools for `yunxi-qq-core`:
+ * Registers the exact 8 streamlined AI tools for `yunxi-qq-core`:
  * 1. `qq_send` (`text`)
  * 2. `qq_reply` (`text`, optional `message_id`)
  * 3. `qq_send_image` (`file`)
@@ -9,6 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
  * 5. `qq_schedule_create`
  * 6. `qq_schedule_list`
  * 7. `qq_schedule_cancel`
+ * 8. `qq_view_image` (`ids`)
  *
  * Strictly adheres to DSHTavern `defineTool()` author-schema DSL:
  * - `parameters`: flat property map (per-property `required: true`, NO wrapper `{ type: 'object', properties }`)
@@ -25,6 +31,7 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'qq_schedule_create',
   'qq_schedule_list',
   'qq_schedule_cancel',
+  'qq_view_image',
 ])
 
 function requireRecord(manager, exec) {
@@ -45,7 +52,26 @@ function resolveCallerSenders(record) {
   return []
 }
 
-export function registerCoreTools(ctx, { manager, sender, schedules, logger = console }) {
+function resolveInboundCacheDir(config) {
+  const explicit = String(config?.imageCacheDir ?? '').trim()
+  if (explicit) return explicit
+  const runtimeRoot = String(config?.runtimeRoot ?? '').trim()
+  if (runtimeRoot) return join(runtimeRoot, 'cache', 'inbound')
+  return join(process.cwd(), 'cache', 'inbound')
+}
+
+export function registerCoreTools(
+  ctx,
+  {
+    manager,
+    sender,
+    schedules,
+    config = {},
+    getAttachments = () => null,
+    fetchImpl = globalThis.fetch,
+    logger = console,
+  },
+) {
   const rawTools = ctx?.reflect?.get?.('tools') ?? ctx?.get?.('tools')
   if (!rawTools || typeof rawTools.register !== 'function') {
     logger?.info?.('[yunxi-qq-core] tools service unavailable; skipping QQ tool registration')
@@ -408,6 +434,199 @@ export function registerCoreTools(ctx, { manager, sender, schedules, logger = co
         return { ok: true, id }
       } catch (err) {
         return { ok: false, id, error: String(err?.message ?? err) }
+      }
+    },
+  })
+
+  // 8. qq_view_image
+  register({
+    name: 'qq_view_image',
+    description:
+      '按需懒加载查看当前会话合并转发中带编号的图片（如 [图片#f1]）。仅在确实需要看图才能回答时调用，单轮最多查看 3 张；严禁传入任意 URL、本地路径或其他会话的图片编号。',
+    parameters: {
+      ids: {
+        type: 'array',
+        required: true,
+        items: { type: 'string' },
+        description: '要查看的合并转发图片编号数组（例如 ["f1"] 或 ["f1", "f2"]），单轮最多 3 张',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          viewedIds: {
+            type: 'array',
+            required: true,
+            items: { type: 'string' },
+          },
+          summary: { type: 'string', required: true },
+          imageBlocks: {
+            type: 'array',
+            required: true,
+            items: { type: 'object', additionalProperties: true },
+          },
+          remainingQuota: { type: 'integer' },
+          skipped: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+        },
+      },
+      render: (_args, value) => {
+        const blocks = [{ type: 'text', text: String(value?.summary || '') }]
+        if (Array.isArray(value?.imageBlocks) && value.imageBlocks.length > 0) {
+          blocks.push(...value.imageBlocks)
+        }
+        return blocks
+      },
+    },
+    async execute(args, exec) {
+      const record = requireRecord(manager, exec)
+      const rawIds = Array.isArray(args?.ids) ? args.ids : []
+      const requestedIds = []
+      const seen = new Set()
+      for (const raw of rawIds) {
+        const clean = String(raw ?? '').trim()
+        if (!clean || seen.has(clean)) continue
+        seen.add(clean)
+        requestedIds.push(clean)
+      }
+
+      const alreadyViewed = Math.max(0, Number(record.turnViewedForwardImages) || 0)
+      const remaining = Math.max(0, MAX_FORWARD_IMAGES_PER_TURN - alreadyViewed)
+
+      if (requestedIds.length === 0) {
+        return {
+          ok: false,
+          viewedIds: [],
+          summary: 'qq_view_image: ids 不能为空（请传入当前会话合并转发中的图片编号，例如 ["f1"]）。',
+          imageBlocks: [],
+          remainingQuota: remaining,
+          skipped: [],
+        }
+      }
+
+      if (remaining <= 0) {
+        return {
+          ok: false,
+          viewedIds: [],
+          summary: `已达本轮查看合并转发图片上限（单轮最多 ${MAX_FORWARD_IMAGES_PER_TURN} 张），本轮无法继续加载更多图片。`,
+          imageBlocks: [],
+          remainingQuota: 0,
+          skipped: requestedIds,
+        }
+      }
+
+      const registry = record.forwardImages instanceof Map ? record.forwardImages : new Map()
+      const validEntries = []
+      const invalidIds = []
+      for (const id of requestedIds) {
+        const entry = registry.get(id)
+        if (entry && entry.url) {
+          validEntries.push(entry)
+        } else {
+          invalidIds.push(id)
+        }
+      }
+
+      const allowedEntries = validEntries.slice(0, remaining)
+      const overCapIds = validEntries.slice(remaining).map((e) => e.id)
+
+      if (allowedEntries.length === 0) {
+        return {
+          ok: false,
+          viewedIds: [],
+          summary: `未在当前会话的合并转发记录中找到图片编号：${invalidIds.join(', ')}（仅允许查看当前会话近期合并转发中带 #fN 编号的图片）。`,
+          imageBlocks: [],
+          remainingQuota: remaining,
+          skipped: invalidIds,
+        }
+      }
+
+      const isGroup = record.scope === 'group'
+      const peerSubdir = record.peerId ? peerDirName(record.scope, record.peerId) : ''
+      const cacheDir = resolveInboundCacheDir(config)
+      const maxCacheFiles = isGroup
+        ? Math.max(1, Number(config?.maxGroupInboundImages ?? 80) || 80)
+        : Math.max(1, Number(config?.maxPrivateInboundImages ?? 200) || 200)
+      const maxMB = Number(config?.imageMaxMB) || 8
+      const store = typeof getAttachments === 'function' ? getAttachments() : null
+
+      // Synchronously reserve quota BEFORE awaiting I/O to eliminate parallel tool-call TOCTOU races
+      const reservedCount = allowedEntries.length
+      record.turnViewedForwardImages = alreadyViewed + reservedCount
+
+      let loadRes = null
+      let blocks = []
+      const loadedEntries = []
+      const failedIds = []
+      let viewedCount = 0
+
+      try {
+        loadRes = await loadInboundImages(
+          allowedEntries.map((e) => ({ url: e.url, fileUnique: e.fileUnique || '' })),
+          {
+            store,
+            cacheDir,
+            peerSubdir,
+            maxCacheFiles,
+            maxMB,
+            fetchImpl,
+            logger,
+          },
+        )
+        blocks = Array.isArray(loadRes.blocks) ? loadRes.blocks : []
+        const loadedSet = new Set(Array.isArray(loadRes.loadedIndices) ? loadRes.loadedIndices : [])
+        for (let i = 0; i < allowedEntries.length; i += 1) {
+          if (loadedSet.has(i) && loadedEntries.length < blocks.length) {
+            loadedEntries.push(allowedEntries[i])
+          } else {
+            failedIds.push(allowedEntries[i].id)
+          }
+        }
+        viewedCount = loadedEntries.length
+      } finally {
+        const refund = Math.max(0, reservedCount - viewedCount)
+        if (refund > 0) {
+          record.turnViewedForwardImages = Math.max(0, (Number(record.turnViewedForwardImages) || 0) - refund)
+        }
+      }
+
+      const nextRemaining = Math.max(0, MAX_FORWARD_IMAGES_PER_TURN - (Number(record.turnViewedForwardImages) || 0))
+
+      const notes = []
+      if (loadedEntries.length > 0) {
+        const desc = loadedEntries
+          .map((e) => (e.sender ? `${e.id}（${e.sender}）` : e.id))
+          .join('、')
+        notes.push(`已加载合并转发图片：${desc}（本轮剩余额度 ${nextRemaining}/${MAX_FORWARD_IMAGES_PER_TURN}）`)
+      } else {
+        notes.push(
+          store && typeof store.saveImages === 'function'
+            ? '未能加载所选合并转发图片'
+            : '未能加载图片（宿主附件服务 attachments 不可用）',
+        )
+      }
+      if (overCapIds.length > 0) {
+        notes.push(`已达本轮看图上限（${MAX_FORWARD_IMAGES_PER_TURN} 张），已跳过：${overCapIds.join(', ')}`)
+      }
+      if (invalidIds.length > 0) {
+        notes.push(`以下编号在当前会话不存在或已过期：${invalidIds.join(', ')}`)
+      }
+      if (failedIds.length > 0 && loadRes.errors.length > 0) {
+        notes.push(`加载失败（${failedIds.join(', ')}）：${loadRes.errors.join('；')}`)
+      }
+
+      return {
+        ok: loadedEntries.length > 0 && blocks.length > 0,
+        viewedIds: loadedEntries.map((e) => e.id),
+        summary: notes.join('；'),
+        imageBlocks: blocks,
+        remainingQuota: nextRemaining,
+        skipped: [...overCapIds, ...invalidIds, ...failedIds],
       }
     },
   })

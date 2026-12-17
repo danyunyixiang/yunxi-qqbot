@@ -1,3 +1,6 @@
+import { readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pruneCacheDir, removeEmptySubdirs } from './atomic-fs.js';
 import {
   Config,
   MEDIA_FORBIDDEN_KEYS,
@@ -69,6 +72,39 @@ function resolveLogger(ctx) {
   }
   if (ctx?.logger && typeof ctx.logger.info === 'function') return ctx.logger;
   return { info() {}, warn() {}, error() {}, debug() {} };
+}
+
+/**
+ * Best-effort startup cleanup for residual files left inside `cache/tmp`
+ * after crashes or forced process terminations. Never deletes `tempDir` itself.
+ */
+async function cleanupTempDir(tempDir, logger = null) {
+  if (!tempDir) return 0;
+  let entries;
+  try {
+    entries = await readdir(tempDir, { withFileTypes: true });
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      logger?.debug?.(`[yunxi-qq-media] failed to scan temp dir ${tempDir}: ${err?.message ?? err}`);
+    }
+    return 0;
+  }
+  let removed = 0;
+  await Promise.all(
+    entries.map(async (ent) => {
+      const full = join(tempDir, ent.name);
+      try {
+        await rm(full, { recursive: true, force: true });
+        removed += 1;
+      } catch {
+        // Ignore individual temp cleanup failures
+      }
+    }),
+  );
+  if (removed > 0) {
+    logger?.info?.(`[yunxi-qq-media] cleaned ${removed} stale temp item(s) from ${tempDir}`);
+  }
+  return removed;
 }
 
 /**
@@ -168,10 +204,11 @@ export const apply = (ctx, config = {}, deps = {}) => {
     });
   }
 
-  // Non-blocking startup sticker auto-heal (cross-drive paths & legacy hash files)
+  // Non-blocking startup sticker auto-heal & stale cache/tmp cleanup
   try {
     const rt = controller.getRuntime();
     void healHashStickers(rt.stickerWorkspaceDir, logger);
+    void cleanupTempDir(rt.tempDir, logger);
   } catch {}
 
   ctx.effect(() => () => {
@@ -197,6 +234,7 @@ export {
   buildVoiceCatalogHint,
   checkSameOrigin,
   checkTaggerHealth,
+  cleanupTempDir,
   compileMossLayout,
   createReminderDebounceGate,
   describeDefaultVoice,
@@ -214,7 +252,9 @@ export {
   normalizeWavLoudness,
   parseComfyImageRequest,
   pickRecommendedSize,
+  pruneCacheDir,
   readImageSize,
+  removeEmptySubdirs,
   resolveFishApiKey,
   resolveFishVoice,
   resolveRuntimeConfig,

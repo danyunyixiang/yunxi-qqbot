@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import test from 'node:test';
 import {
   buildAllowedStickerSources,
+  cleanupTempDir,
   compileMossLayout,
   healHashStickers,
   isUnderAllowedRoots,
   listStickers,
   pickRecommendedSize,
+  pruneCacheDir,
   readImageSize,
   resolveRuntimeConfig,
   runSandboxedAnimaValidator,
@@ -19,6 +21,7 @@ import {
   sendSticker,
   sniffImageExt,
 } from '../src/index.js';
+import { findLatestInboundImage, resolveSessionPeerDirName } from '../src/stickers.js';
 
 const PNG_1024x1536 = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -339,6 +342,86 @@ test('qq_tag_image and qq_validate_anima_prompt run zero-shell execFn and clean 
     assert.equal(valOut.ok, true);
     assert.equal(valOut.result.tokens.count, 42);
     assert.equal(existsSync(observedNlFile), false, 'temporary --nl-file must be deleted after execution');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('pruneCacheDir removes emptied subdirs bottom-up without deleting root, and cleanupTempDir clears cache/tmp', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'yunxi-media-prune-'));
+  try {
+    const cacheRoot = join(root, 'cache', 'generated');
+    const oldDay = join(cacheRoot, '2026-12-01');
+    const nestedEmpty = join(oldDay, 'nested');
+    const newDay = join(cacheRoot, '2026-12-17');
+    await mkdir(nestedEmpty, { recursive: true });
+    await mkdir(newDay, { recursive: true });
+
+    const fOld = join(oldDay, 'old.png');
+    const fNew = join(newDay, 'new.png');
+    await writeFile(fOld, PNG_1024x1536);
+    await writeFile(fNew, PNG_1024x1536);
+    const tOld = new Date(Date.now() - 120_000);
+    await utimes(fOld, tOld, tOld);
+
+    const removed = await pruneCacheDir(cacheRoot, 1, new Set(['.png']));
+    assert.equal(removed, 1);
+    assert.equal(existsSync(fOld), false);
+    assert.equal(existsSync(nestedEmpty), false, 'nested empty subdir must be removed');
+    assert.equal(existsSync(oldDay), false, 'emptied date subdir must be removed');
+    assert.equal(existsSync(newDay), true, 'non-empty date subdir must remain');
+    assert.equal(existsSync(cacheRoot), true, 'root cache dir MUST NEVER be deleted');
+
+    // cleanupTempDir removes stale items inside cache/tmp and ignores missing dir
+    const tmpDir = join(root, 'cache', 'tmp');
+    assert.equal(await cleanupTempDir(tmpDir), 0);
+    await mkdir(join(tmpDir, 'stale-sub'), { recursive: true });
+    await writeFile(join(tmpDir, 'stale.txt'), 'leftover');
+    await writeFile(join(tmpDir, 'stale-sub', 'a.txt'), 'nested');
+    const cleaned = await cleanupTempDir(tmpDir);
+    assert.equal(cleaned, 2);
+    assert.equal(existsSync(tmpDir), true, 'tempDir root itself remains');
+    assert.equal(existsSync(join(tmpDir, 'stale.txt')), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('saveSticker & findLatestInboundImage prefer current session subdir over newer cross-session image, with fallback', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'yunxi-media-peer-'));
+  try {
+    const rt = resolveRuntimeConfig({ runtimeRoot: root, dshHome: join(root, 'dsh') });
+    const groupDir = join(rt.inboundImageCacheDir, '群_20001');
+    const privDir = join(rt.inboundImageCacheDir, '私聊_10001');
+    await mkdir(groupDir, { recursive: true });
+    await mkdir(privDir, { recursive: true });
+
+    const groupImg = join(groupDir, 'qq-1111111111111111.gif');
+    const privImg = join(privDir, 'qq-2222222222222222.png');
+    await writeFile(groupImg, GIF_BYTES);
+    await writeFile(privImg, PNG_1024x1536);
+
+    // Make private image NEWER than group image
+    const tOlder = new Date(Date.now() - 60_000);
+    await utimes(groupImg, tOlder, tOlder);
+
+    // 1) Peer dir resolved from exec.agent.cwd -> picks groupImg despite privImg being newer!
+    const groupExec = { agent: { cwd: join(root, 'workspace', '群_20001') } };
+    assert.equal(resolveSessionPeerDirName({ exec: groupExec }), '群_20001');
+    const picked = await findLatestInboundImage(rt, { exec: groupExec });
+    assert.equal(picked, groupImg);
+
+    // saveSticker without path inside group session must save the GIF from 群_20001!
+    const saved = await saveSticker(rt, { summary: '群内动图' }, { exec: groupExec });
+    assert.equal(extname(saved.entry.path), '.gif');
+
+    // 2) Peer dir resolved from yunxiQq.getActiveTurnContext -> picks privImg
+    const mockQq = { getActiveTurnContext: () => ({ scope: 'private', peerId: '10001' }) };
+    assert.equal(await findLatestInboundImage(rt, { yunxiQq: mockQq }), privImg);
+
+    // 3) Empty session subdir -> gracefully falls back to global inbound cache (newest = privImg)
+    const emptyPeerExec = { agent: { cwd: join(root, 'workspace', '群_99999') } };
+    assert.equal(await findLatestInboundImage(rt, { exec: emptyPeerExec }), privImg);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

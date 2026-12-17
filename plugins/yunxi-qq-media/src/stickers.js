@@ -6,6 +6,87 @@ import { safeSlug, timeStamp } from './tts.js';
 
 export const STICKER_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
 const HASH_NAME_RE = /^[a-f0-9]{32,64}$/i;
+const PEER_SUBDIR_RE = /^(?:私聊|群)_[^\\/]+$/;
+
+/**
+ * Extract the current QQ session's peer subdirectory name (`私聊_<uin>` or `群_<gid>`)
+ * from either the live `yunxiQq` service turn context or workspace path on `exec`.
+ */
+export function resolveSessionPeerDirName({ exec = null, yunxiQq = null } = {}) {
+  try {
+    const active = typeof yunxiQq?.getActiveTurnContext === 'function' ? yunxiQq.getActiveTurnContext(exec) : null;
+    if (active) {
+      if (active.scope && active.peerId) {
+        const prefix = active.scope === 'group' ? '群' : '私聊';
+        const safeId = String(active.peerId).replace(/[\\/:*?"<>|]/g, '_').trim();
+        if (safeId) return `${prefix}_${safeId}`;
+      }
+      if (active.dir) {
+        const seg = extractPeerDirFromPath(active.dir);
+        if (seg) return seg;
+      }
+    }
+  } catch {
+    // Ignore optional service lookup failures
+  }
+
+  const pathCandidates = [
+    exec?.agent?.cwd,
+    exec?.agent?.session?.header?.cwd,
+    exec?.agent?.session?.meta?.cwd,
+    exec?.cwd,
+    exec?.workspace,
+  ];
+  for (const candidate of pathCandidates) {
+    const seg = extractPeerDirFromPath(candidate);
+    if (seg) return seg;
+  }
+  return '';
+}
+
+function extractPeerDirFromPath(rawPath) {
+  const s = String(rawPath ?? '').trim();
+  if (!s) return '';
+  const parts = s.split(/[\\/]+/).filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    if (PEER_SUBDIR_RE.test(parts[i])) {
+      return parts[i];
+    }
+  }
+  return '';
+}
+
+/**
+ * Locate the most recent inbound image file (by mtime) when `path` is omitted.
+ * Prefers the current session's `join(inboundImageCacheDir, peerDir)` to prevent
+ * cross-session image mix-ups; falls back to scanning the full inbound cache + attachments.
+ */
+export async function findLatestInboundImage(
+  rt,
+  { exec = null, yunxiQq = null, includeLegacyCacheImages = false } = {},
+) {
+  const peerDir = resolveSessionPeerDirName({ exec, yunxiQq });
+  if (peerDir && rt?.inboundImageCacheDir) {
+    const scopedDir = join(rt.inboundImageCacheDir, peerDir);
+    const scopedCandidates = await listFilesRecursive(scopedDir, STICKER_IMAGE_EXTS);
+    if (scopedCandidates.length > 0) {
+      scopedCandidates.sort((a, b) => b.mtime - a.mtime);
+      return scopedCandidates[0].full;
+    }
+  }
+
+  const searchDirs = [
+    rt?.inboundImageCacheDir,
+    includeLegacyCacheImages && rt?.runtimeRoot ? join(rt.runtimeRoot, 'cache', 'images') : '',
+    rt?.dshHome ? join(rt.dshHome, 'attachments') : '',
+  ].filter(Boolean);
+  const candidates = [];
+  for (const dir of searchDirs) {
+    candidates.push(...(await listFilesRecursive(dir, STICKER_IMAGE_EXTS)));
+  }
+  candidates.sort((a, b) => b.mtime - a.mtime);
+  return candidates.length > 0 ? candidates[0].full : '';
+}
 
 /**
  * Detect actual image extension from binary magic bytes, fixing missing or wrong extensions.
@@ -189,7 +270,7 @@ export async function readStickerIndex(workspaceDir) {
  * Save an image from allowed source dirs into workspace/表情包/ with magic-bytes extension fix
  * and atomic metadata persistence in workspace/表情包收藏.json.
  */
-export async function saveSticker(rt, args, { now = new Date() } = {}) {
+export async function saveSticker(rt, args, { now = new Date(), exec = undefined, yunxiQq = null } = {}) {
   const displayName = String(args?.summary ?? args?.name ?? '').trim();
   if (!displayName) {
     throw new Error('qq_save_sticker: summary（表情包中文名称）不能为空');
@@ -208,21 +289,11 @@ export async function saveSticker(rt, args, { now = new Date() } = {}) {
       throw new Error(`qq_save_sticker: 找不到图片文件 ${srcPath}`);
     }
   } else {
-    // Auto-select latest inbound image or attachment when path is omitted
-    const searchDirs = [
-      rt.inboundImageCacheDir,
-      rt.runtimeRoot ? join(rt.runtimeRoot, 'cache', 'images') : '',
-      rt.dshHome ? join(rt.dshHome, 'attachments') : '',
-    ].filter(Boolean);
-    const candidates = [];
-    for (const dir of searchDirs) {
-      candidates.push(...(await listFilesRecursive(dir, STICKER_IMAGE_EXTS)));
-    }
-    candidates.sort((a, b) => b.mtime - a.mtime);
-    if (candidates.length === 0) {
+    // Auto-select latest inbound image (current session subdir first, fallback to full inbound cache/attachments)
+    srcPath = await findLatestInboundImage(rt, { exec, yunxiQq, includeLegacyCacheImages: true });
+    if (!srcPath) {
       throw new Error('qq_save_sticker: 未传入 path，且入站缓存/附件目录中暂无可收藏的图片');
     }
-    srcPath = candidates[0].full;
   }
 
   const buf = await readFile(srcPath);

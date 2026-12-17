@@ -567,6 +567,13 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
   assert.match(fullText, /deploy\.ps1/);
   assert.match(fullText, /启用私聊自动回复 \(replyToPrivate\)/);
   assert.doesNotMatch(fullText, /私聊引用回复/);
+  assert.match(fullText, /启用拟人分条发送 \(bubbleSplitEnabled\)/);
+  assert.match(fullText, /允许群聊拟人分条 \(bubbleSplitInGroup\)/);
+  assert.match(fullText, /单次最大气泡数 \(1~6\)/);
+  assert.match(fullText, /气泡随机延迟下限 \(ms\)/);
+  assert.match(fullText, /气泡随机延迟上限 \(ms\)/);
+  assert.match(fullText, /私聊入站图片缓存上限 \(10~2000\)/);
+  assert.match(fullText, /群聊入站图片缓存上限 \(10~2000\)/);
 
   // Trigger one-click /reset on session
   const resetBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('一键 /reset'))[0];

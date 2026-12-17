@@ -51,7 +51,7 @@ function makeMockRes() {
   return res
 }
 
-test('7 streamlined tools exact contract (zero legacy tools), yunxiQq service API, and group ownerIds schedule enforcement', async () => {
+test('8 streamlined tools exact contract (zero legacy tools), yunxiQq service API, and group ownerIds schedule enforcement', async () => {
   const dir = makeTempDir()
   try {
     const ctx = new Context()
@@ -125,7 +125,7 @@ test('7 streamlined tools exact contract (zero legacy tools), yunxiQq service AP
       __skipAutoConnect: true,
     })
 
-    // Exact 7 tools registered, ZERO legacy tools
+    // Exact 8 tools registered, ZERO legacy tools
     assert.deepEqual([...registeredTools.keys()].sort(), [...CORE_TOOL_NAMES].sort())
     for (const removed of ['qq_face', 'qq_react', 'qq_poke', 'qq_recall', 'qq_keep_face', 'qq_mface']) {
       assert.equal(registeredTools.has(removed), false, `Removed legacy tool must not exist: ${removed}`)
@@ -231,7 +231,7 @@ test('7 streamlined tools exact contract (zero legacy tools), yunxiQq service AP
   }
 })
 
-test('Web Console API: webServer disposer contract, connection.requestRejection, sameOrigin, 1 MiB body limit, 42-key whitelist, forbidden key rejection, whitelist consistency', async () => {
+test('Web Console API: webServer disposer contract, connection.requestRejection, sameOrigin, 1 MiB body limit, 49-key whitelist, forbidden key rejection, whitelist consistency', async () => {
   const dir = makeTempDir()
   try {
     const ctx = new Context()
@@ -360,7 +360,7 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
     }
 
     // 7) Valid whitelisted override persists atomically and flags whitelistConsistency mismatch!
-    assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 42)
+    assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 49)
     const saveRes = await callApi({
       method: 'POST',
       url: '/api/yunxi-qq-core/overrides',
@@ -459,8 +459,8 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
   }
 })
 
-test('Config contract: 42-key allowlist has zero overlap with forbidden keys and matches DEFAULT_CONFIG', () => {
-  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 42)
+test('Config contract: 49-key allowlist has zero overlap with forbidden keys and matches DEFAULT_CONFIG', () => {
+  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 49)
   const forbiddenLower = new Set(CORE_FORBIDDEN_KEYS.map((k) => k.toLowerCase()))
   for (const key of CORE_OVERRIDE_ALLOWLIST) {
     assert.equal(forbiddenLower.has(key.toLowerCase()), false, `Allowlist key ${key} must not be forbidden`)
@@ -541,7 +541,7 @@ function assertDshToolAuthorSchema(tool) {
   checkValueNode(tool.output.schema, `${tool.name}.output.schema`, false)
 }
 
-test('All 7 defineTool() specs strictly conform to real DSHTavern author-schema DSL', () => {
+test('All 8 defineTool() specs strictly conform to real DSHTavern author-schema DSL', () => {
   const dir = makeTempDir()
   try {
     const ctx = new Context()
@@ -563,7 +563,7 @@ test('All 7 defineTool() specs strictly conform to real DSHTavern author-schema 
       __skipAutoConnect: true,
     })
 
-    assert.equal(registered.length, 7)
+    assert.equal(registered.length, 8)
     for (const tool of registered) {
       assertDshToolAuthorSchema(tool)
     }

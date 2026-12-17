@@ -59,12 +59,12 @@ export function toSegments(message) {
 export function sanitizeForwardId(raw) {
   const s = String(raw ?? '').trim()
   if (!s || s.length > 256) return ''
-  return /^[\w:.\-/=+@]+$/.test(s) ? s : ''
+  return /^[\w:.\-/=+@$%~,&?#!;*()]+$/.test(s) ? s : ''
 }
 
 export function forwardIdFromData(data) {
   if (!data || typeof data !== 'object') return ''
-  for (const key of ['id', 'res_id', 'file_id', 'forward_id']) {
+  for (const key of ['id', 'res_id', 'resId', 'file_id', 'forward_id']) {
     const v = data[key]
     if (v === undefined || v === null || v === '') continue
     const clean = sanitizeForwardId(v)
@@ -82,6 +82,7 @@ export function readMessage(message, { selfId = '', selfName = '' } = {}) {
 
   let text = ''
   const images = []
+  const imageItems = []
   const imageOffsets = []
   const files = []
   const records = []
@@ -112,11 +113,15 @@ export function readMessage(message, { selfId = '', selfName = '' } = {}) {
         }
         break
       }
-      case 'image':
-        images.push(String(data.url || data.file || ''))
+      case 'image': {
+        const url = String(data.url || data.file || '')
+        const fileUnique = String(data.file_unique || data.file_id || data.file || '').trim()
+        images.push(url)
+        imageItems.push({ url, fileUnique })
         imageOffsets.push(text.length)
         text += '[图片]'
         break
+      }
       case 'face':
         text += `[表情${data.id ?? ''}]`
         break
@@ -145,10 +150,18 @@ export function readMessage(message, { selfId = '', selfName = '' } = {}) {
       case 'reply':
         replyId = data.id === undefined || data.id === null ? null : String(data.id)
         break
-      case 'forward':
-        forwards.push({ id: forwardIdFromData(data) })
+      case 'forward': {
+        const id = forwardIdFromData(data)
+        const resId = sanitizeForwardId(data.res_id ?? data.resId ?? '')
+        const content = Array.isArray(data.content)
+          ? data.content
+          : Array.isArray(data.messages)
+            ? data.messages
+            : null
+        forwards.push({ id, resId, content })
         text += '[合并转发]'
         break
+      }
       case 'json':
       case 'xml':
         // Explicitly NO share card parsing
@@ -173,6 +186,7 @@ export function readMessage(message, { selfId = '', selfName = '' } = {}) {
   return {
     text: text.trim(),
     images,
+    imageItems,
     imageOffsets: images.length ? imageOffsets.map((o) => Math.max(0, o - trimmedStartDiff)) : [],
     files,
     records,

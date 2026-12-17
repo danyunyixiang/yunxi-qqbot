@@ -4,7 +4,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { readJsonSafeSync, writeJsonAtomicSync } from './atomic-fs.js'
 
 /**
- * Exact 42-key hot override whitelist synchronized with scripts/capture.ps1
+ * Exact 49-key hot override whitelist synchronized with scripts/capture.ps1
  * and yunxi-qqbot-private/overrides/qq-core.overrides.json.tmpl.
  */
 export const CORE_OVERRIDE_ALLOWLIST = Object.freeze([
@@ -27,6 +27,11 @@ export const CORE_OVERRIDE_ALLOWLIST = Object.freeze([
   'maxTurnMs',
   'textChunkLimit',
   'splitDelayMs',
+  'bubbleSplitEnabled',
+  'bubbleSplitInGroup',
+  'bubbleMaxParts',
+  'bubbleDelayMinMs',
+  'bubbleDelayMaxMs',
   'maxMessagesPerTurn',
   'dedupeWindowMs',
   'showToolResults',
@@ -49,6 +54,8 @@ export const CORE_OVERRIDE_ALLOWLIST = Object.freeze([
   'imageRatePrivateUnlimited',
   'imageRateGroupGapSec',
   'imageRateGroupMaxPerHour',
+  'maxPrivateInboundImages',
+  'maxGroupInboundImages',
   'debug',
 ])
 
@@ -122,6 +129,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   maxTurnMs: 600000,
   textChunkLimit: 1500,
   splitDelayMs: 400,
+  bubbleSplitEnabled: true,
+  bubbleSplitInGroup: false,
+  bubbleMaxParts: 3,
+  bubbleDelayMinMs: 400,
+  bubbleDelayMaxMs: 1100,
   maxMessagesPerTurn: 6,
   dedupeWindowMs: 5000,
   showToolResults: false,
@@ -148,6 +160,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   imageRatePrivateUnlimited: true,
   imageRateGroupGapSec: 30,
   imageRateGroupMaxPerHour: 10,
+  maxPrivateInboundImages: 200,
+  maxGroupInboundImages: 80,
 
   sessionIdleTimeout: 1800000,
   privateIdleTimeout: 43200000,
@@ -204,6 +218,11 @@ export const ConfigSchema = Schema.object({
   maxTurnMs: Schema.number().default(600000).description('Per-turn queue guard timeout (ms)'),
   textChunkLimit: Schema.number().default(1500).description('Max characters per outbound QQ text message'),
   splitDelayMs: Schema.number().default(400).description('Delay between split outbound messages (ms)'),
+  bubbleSplitEnabled: Schema.boolean().default(true).description('Enable explicit `|||` human-like bubble splitting'),
+  bubbleSplitInGroup: Schema.boolean().default(false).description('Allow explicit `|||` bubble splitting in group chats'),
+  bubbleMaxParts: Schema.number().min(1).max(6).default(3).description('Max bubbles per reply (overflow merged into last bubble)'),
+  bubbleDelayMinMs: Schema.number().min(0).max(5000).default(400).description('Minimum random delay between bubbles (ms)'),
+  bubbleDelayMaxMs: Schema.number().min(0).max(8000).default(1100).description('Maximum random delay between bubbles (ms)'),
   maxMessagesPerTurn: Schema.number().default(6).description('Hard cap on outbound messages per turn'),
   dedupeWindowMs: Schema.number().default(5000).description('Outbound duplicate text suppression window (ms)'),
   showToolResults: Schema.boolean().default(false).description('Echo tool status messages to QQ'),
@@ -230,6 +249,8 @@ export const ConfigSchema = Schema.object({
   imageRatePrivateUnlimited: Schema.boolean().default(true).description('No image rate limit in private chats'),
   imageRateGroupGapSec: Schema.number().default(30).description('Minimum gap between group image sends (seconds)'),
   imageRateGroupMaxPerHour: Schema.number().default(10).description('Maximum group image sends per hour'),
+  maxPrivateInboundImages: Schema.number().min(10).max(2000).default(200).description('Max cached inbound images per private peer directory'),
+  maxGroupInboundImages: Schema.number().min(10).max(2000).default(80).description('Max cached inbound images per group directory'),
 
   sessionIdleTimeout: Schema.number().default(1800000).description('Group session idle reclaim timeout (ms)'),
   privateIdleTimeout: Schema.number().default(43200000).description('Private session idle reclaim timeout (ms)'),
@@ -261,12 +282,31 @@ export function isAllowedOverrideKey(key) {
   return ALLOWLIST_SET.has(k) && !isForbiddenOverrideKey(k)
 }
 
+const BOUNDED_INT_RANGES = Object.freeze({
+  maxPrivateInboundImages: [10, 2000],
+  maxGroupInboundImages: [10, 2000],
+  bubbleMaxParts: [1, 6],
+  bubbleDelayMinMs: [0, 5000],
+  bubbleDelayMaxMs: [0, 8000],
+})
+
+function clampInt(value, fallback, min, max) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.round(n)))
+}
+
 export function normalizeConfig(raw = {}) {
   const merged = { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) }
   merged.ownerIds = listOf(merged.ownerIds)
   merged.privateAllow = listOf(merged.privateAllow)
   merged.groupAllow = listOf(merged.groupAllow)
   merged.auditExtraPatterns = listOf(merged.auditExtraPatterns)
+  merged.bubbleSplitEnabled = Boolean(merged.bubbleSplitEnabled)
+  merged.bubbleSplitInGroup = Boolean(merged.bubbleSplitInGroup)
+  for (const [key, [min, max]] of Object.entries(BOUNDED_INT_RANGES)) {
+    merged[key] = clampInt(merged[key], DEFAULT_CONFIG[key], min, max)
+  }
   return merged
 }
 
@@ -285,7 +325,7 @@ export function overridesFilePath(config) {
 }
 
 /**
- * Strictly validates and filters override candidates against the 42-key whitelist.
+ * Strictly validates and filters override candidates against the 49-key whitelist.
  * Never allows any forbidden key through.
  */
 export function filterOverridePatch(input) {
@@ -327,6 +367,8 @@ const STRING_ARRAY_KEYS = new Set(['ownerIds', 'privateAllow', 'groupAllow'])
 const BOOLEAN_KEYS = new Set([
   'requireMention',
   'replyToPrivate',
+  'bubbleSplitEnabled',
+  'bubbleSplitInGroup',
   'showToolResults',
   'chatLog',
   'contextGuard',
@@ -345,6 +387,9 @@ const NUMBER_KEYS = new Set([
   'maxTurnMs',
   'textChunkLimit',
   'splitDelayMs',
+  'bubbleMaxParts',
+  'bubbleDelayMinMs',
+  'bubbleDelayMaxMs',
   'maxMessagesPerTurn',
   'dedupeWindowMs',
   'contextSwapRatio',
@@ -360,6 +405,8 @@ const NUMBER_KEYS = new Set([
   'scheduleMaxTotal',
   'imageRateGroupGapSec',
   'imageRateGroupMaxPerHour',
+  'maxPrivateInboundImages',
+  'maxGroupInboundImages',
 ])
 
 function normalizeOverrideValue(key, value) {
@@ -373,6 +420,11 @@ function normalizeOverrideValue(key, value) {
     const n = Number(value)
     if (!Number.isFinite(n)) {
       throw new Error(`Invalid numeric value for override key "${key}"`)
+    }
+    const bounds = BOUNDED_INT_RANGES[key]
+    if (bounds) {
+      const [min, max] = bounds
+      return Math.min(max, Math.max(min, Math.round(n)))
     }
     return n
   }

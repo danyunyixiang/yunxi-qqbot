@@ -86,7 +86,7 @@ export function stripOutboundArtifacts(rawText) {
   // 4) Normalize HTML linebreaks and excessive blank lines
   text = text
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/\r\n/g, '\n')
+    .replace(/\r\n?/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 
@@ -143,15 +143,20 @@ export function stripToolSentDuplicates(cleanText, sentTexts) {
   const sentNorms = sentTexts.map(normalizeForDedup).filter(Boolean)
   if (sentNorms.length === 0) return src
 
-  const lines = src
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-
+  const rawLines = src.split('\n')
   const kept = []
-  for (const line of lines) {
+  let removedAny = false
+
+  for (const line of rawLines) {
+    if (!line.trim()) {
+      kept.push(line)
+      continue
+    }
     const pNorm = normalizeForDedup(line)
-    if (!pNorm) continue
+    if (!pNorm) {
+      kept.push(line)
+      continue
+    }
     const isDup = sentNorms.some((sNorm) => {
       if (pNorm === sNorm) return true
       if (pNorm.length >= 2 && sNorm.includes(pNorm)) return true
@@ -160,8 +165,17 @@ export function stripToolSentDuplicates(cleanText, sentTexts) {
       if (minLen >= 8 && lcsLength(pNorm, sNorm) / pNorm.length >= 0.75) return true
       return false
     })
-    if (!isDup) kept.push(line)
+    if (isDup) {
+      removedAny = true
+    } else {
+      kept.push(line)
+    }
   }
 
-  return kept.join('\n').trim()
+  if (!removedAny) return src
+  if (!kept.some((line) => line.trim().length > 0)) return ''
+  return kept
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }

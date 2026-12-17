@@ -68,7 +68,7 @@ export const apply = (ctx, rawConfig = {}) => {
     }
   }
 
-  // Load hot overrides from state/qq-core.overrides.json (42-key strict whitelist)
+  // Load hot overrides from state/qq-core.overrides.json (49-key strict whitelist)
   const savedOverrides = loadOverrides(config, logger)
   const overridesRef = { current: { ...savedOverrides } }
   const appliedKeys = applyOverrides(config, baseConfig, savedOverrides)
@@ -216,15 +216,29 @@ export const apply = (ctx, rawConfig = {}) => {
   schedules.start()
   proactive.start()
 
-  // Register 7 streamlined AI tools (optional runtime injection if tools mounts after core)
+  // Register streamlined AI tools (optional runtime injection if tools mounts after core)
   let disposeTools = null
   if (typeof ctx.inject === 'function') {
     disposeTools = ctx.inject(['tools'], (toolCtx) => {
-      const unregister = registerCoreTools(toolCtx, { manager, sender, schedules, logger })
+      const unregister = registerCoreTools(toolCtx, {
+        manager,
+        sender,
+        schedules,
+        config,
+        getAttachments,
+        logger,
+      })
       toolCtx.effect(() => unregister)
     })
   } else {
-    disposeTools = registerCoreTools(ctx, { manager, sender, schedules, logger })
+    disposeTools = registerCoreTools(ctx, {
+      manager,
+      sender,
+      schedules,
+      config,
+      getAttachments,
+      logger,
+    })
   }
 
   // Mount DSH Settings Console API routes (/api/yunxi-qq-core/*)

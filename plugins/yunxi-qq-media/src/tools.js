@@ -1,7 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { listFilesRecursive } from './atomic-fs.js';
 import { fetchComfyImage } from './comfy.js';
 import {
   compileMossLayout,
@@ -9,8 +7,8 @@ import {
   runSandboxedTagger,
 } from './prompt-tools.js';
 import {
-  STICKER_IMAGE_EXTS,
   buildAllowedStickerSources,
+  findLatestInboundImage,
   isUnderAllowedRoots,
   listStickers,
   saveSticker,
@@ -173,9 +171,13 @@ export function createMediaToolRegistrar(ctx, controller) {
             schema: { type: 'string' },
             render: (_args, value) => [{ type: 'text', text: value }],
           },
-          async execute(args) {
+          async execute(args, exec) {
             const live = controller.getRuntime();
-            const res = await saveSticker(live, args, { now: deps.now });
+            const res = await saveSticker(live, args, {
+              now: deps.now,
+              exec,
+              yunxiQq: controller.getYunxiQq(),
+            });
             return res.text;
           },
         }),
@@ -330,7 +332,7 @@ export function createMediaToolRegistrar(ctx, controller) {
             schema: { type: 'string' },
             render: (_args, value) => [{ type: 'text', text: value }],
           },
-          async execute(args) {
+          async execute(args, exec) {
             const live = controller.getRuntime();
             const allowedSources = buildAllowedStickerSources(live);
             let srcPath = String(args?.path ?? '').trim();
@@ -343,21 +345,16 @@ export function createMediaToolRegistrar(ctx, controller) {
                 throw new Error(`qq_tag_image: 找不到图片文件 ${srcPath}`);
               }
             } else {
-              const searchDirs = [
-                live.inboundImageCacheDir,
-                live.dshHome ? join(live.dshHome, 'attachments') : '',
-              ].filter(Boolean);
-              const candidates = [];
-              for (const dir of searchDirs) {
-                candidates.push(...(await listFilesRecursive(dir, STICKER_IMAGE_EXTS)));
-              }
-              candidates.sort((a, b) => b.mtime - a.mtime);
-              if (candidates.length === 0) {
+              srcPath = await findLatestInboundImage(live, {
+                exec,
+                yunxiQq: controller.getYunxiQq(),
+                includeLegacyCacheImages: false,
+              });
+              if (!srcPath) {
                 throw new Error(
                   `qq_tag_image: 未传入 path，且入站图片目录 (${live.inboundImageCacheDir}) 与附件目录下暂无可打标图片`,
                 );
               }
-              srcPath = candidates[0].full;
             }
 
             const { record, dims, recommended } = await runSandboxedTagger({

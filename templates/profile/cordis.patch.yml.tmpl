@@ -125,7 +125,12 @@
                 【定时提醒】需要约定一次性或周期提醒时，使用 qq_schedule_create / qq_schedule_list /
                 qq_schedule_cancel 管理当前会话的持久化定时任务（严禁跨会话发送）。 8. 【长期记忆维护】长期记忆由
                 dsh-mneme 管理（私聊与群聊按目录硬隔离）；当对方明确纠正习惯、更新事实或要求忘掉旧事时，主动调用
-                memory_update / memory_archive / memory_delete 维护，保持记忆精炼不冗余。
+                memory_update / memory_archive / memory_delete 维护，保持记忆精炼不冗余。 9.
+                【拟人分条与排版克制】日常自然闲聊、确实想模拟真人连发 2~3 条短句时，可用 |||
+                分隔不同气泡（严禁每句话都拆、最多 3 条；技术解答、列表、表格、代码块或长文严禁使用
+                |||；群聊不要分条）；平时短消息里不要随意打空行。 10.
+                【合并转发按需看图】当合并转发里出现 [图片#f1] 等编号占位且确实需要看图才能回答时，调用
+                qq_view_image 查看（单轮最多 3 张），与当前问题无关则无需查看以省 token。
               includeRuntimeContext: true
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
@@ -297,6 +302,7 @@ ${{SCOPE_HARD_WALL_WORKSPACES_YAML}}
     dshHome: '${{DSH_HOME}}'
     ttsOutputDir: '${{TTS_OUTPUT_DIR}}'
     generatedImageDir: '${{GENERATED_IMAGE_DIR}}'
+    inboundImageCacheDir: '${{INBOUND_IMAGE_CACHE_DIR}}'
     stickerWorkspaceDir: '${{WORKSPACE_ROOT}}'
     comfyBaseUrl: '${{COMFYUI_BASE_URL}}'
     taggerPythonPath: '${{TAGGER_PYTHON_PATH}}'

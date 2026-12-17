@@ -3,12 +3,38 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { joinContent, loadInboundImages } from './attachments.js'
 import { appendChatLog } from './chatlog.js'
 import { listOf } from './config.js'
-import { expandForwards } from './forward.js'
+import { expandForwardsDetailed } from './forward.js'
 import { readMessage } from './onebot/segment.js'
-import { resolvePeerWorkspace } from './workspace.js'
+import { peerDirName, resolvePeerWorkspace } from './workspace.js'
 
 const DEDUPE_TTL_MS = 5 * 60_000
+const MAX_FORWARD_IMAGES_PER_SESSION = 60
 const SUPPORTED_SLASH_COMMANDS = new Set(['/reset', '/new', '/stop', '/status', '/schedules', '/help'])
+
+function makeForwardImageIdAllocator(record) {
+  return () => {
+    record.forwardImageSeq = (Number(record.forwardImageSeq) || 0) + 1
+    return `f${record.forwardImageSeq}`
+  }
+}
+
+function registerForwardImages(record, items) {
+  if (!record || !Array.isArray(items) || items.length === 0) return
+  if (!(record.forwardImages instanceof Map)) {
+    record.forwardImages = new Map()
+  }
+  for (const item of items) {
+    if (!item?.id || !item?.url) continue
+    if (record.forwardImages.has(item.id)) {
+      record.forwardImages.delete(item.id)
+    }
+    record.forwardImages.set(item.id, item)
+    while (record.forwardImages.size > MAX_FORWARD_IMAGES_PER_SESSION) {
+      const oldestKey = record.forwardImages.keys().next().value
+      record.forwardImages.delete(oldestKey)
+    }
+  }
+}
 
 function allowPrivate(config, userId) {
   if (!config.replyToPrivate) return false
@@ -244,6 +270,7 @@ export function createInbound({
 
     const uniqueSenders = [...new Set(senderIds.map((s) => String(s ?? '').trim()).filter(Boolean))]
     record.turnSenderIds = uniqueSenders
+    record.turnViewedForwardImages = 0
     if (uniqueSenders.length > 0) {
       record.lastSenderId = Number(uniqueSenders[uniqueSenders.length - 1]) || record.lastSenderId || null
     }
@@ -300,14 +327,12 @@ export function createInbound({
   }
 
   async function handleSlashCommand({ cmd, arg, isGroup, scope, peerId, senderId, label }) {
+    const sysOpts = { ignoreTurnCap: true, bypassDedupe: true, noBubbleSplit: true }
+
     // User-confirmed rule: in allowlisted groups, ALL slash commands are strictly ownerIds-only!
     if (isGroup && !isOwner(config, senderId)) {
       logger?.info?.(`[yunxi-qq-core] Rejected group slash command ${cmd} from non-owner ${senderId} in ${label}`)
-      await sender.sendText(
-        { scope, peerId, label },
-        '群聊管理命令仅限白名单主人使用。',
-        { ignoreTurnCap: true, bypassDedupe: true },
-      )
+      await sender.sendText({ scope, peerId, label }, '群聊管理命令仅限白名单主人使用。', sysOpts)
       return true
     }
 
@@ -320,7 +345,7 @@ export function createInbound({
         : cleared > 0
           ? `当前没有运行中的回复，已清空 ${cleared} 条待合并消息。`
           : '当前没有正在进行的回复。'
-      await sender.sendText({ scope, peerId, label }, note, { ignoreTurnCap: true, bypassDedupe: true })
+      await sender.sendText({ scope, peerId, label }, note, sysOpts)
       return true
     }
 
@@ -330,7 +355,7 @@ export function createInbound({
       const msg = res.nextTitle
         ? `已重置会话上下文。\n新会话标题：${res.nextTitle}`
         : '已重置会话上下文。'
-      await sender.sendText({ scope, peerId, label }, msg, { ignoreTurnCap: true, bypassDedupe: true })
+      await sender.sendText({ scope, peerId, label }, msg, sysOpts)
       return true
     }
 
@@ -344,17 +369,14 @@ export function createInbound({
         `Session：${existing?.sessionId || '(尚未创建)'}`,
         `本会话定时任务：${activeSchedules} 个`,
       ]
-      await sender.sendText({ scope, peerId, label }, lines.join('\n'), { ignoreTurnCap: true, bypassDedupe: true })
+      await sender.sendText({ scope, peerId, label }, lines.join('\n'), sysOpts)
       return true
     }
 
     if (cmd === '/schedules') {
       const items = schedules ? schedules.list({ scope, peerId, includeInactive: false }) : []
       if (items.length === 0) {
-        await sender.sendText({ scope, peerId, label }, '当前会话暂无活跃定时任务。', {
-          ignoreTurnCap: true,
-          bypassDedupe: true,
-        })
+        await sender.sendText({ scope, peerId, label }, '当前会话暂无活跃定时任务。', sysOpts)
         return true
       }
       const lines = ['当前会话活跃定时任务：']
@@ -362,7 +384,7 @@ export function createInbound({
         const nextStr = s.nextRunAt ? new Date(s.nextRunAt).toLocaleString('zh-CN') : '未知'
         lines.push(`- [${s.id}] (${s.kind}/${s.mode}) ${s.label} · 下次：${nextStr}`)
       }
-      await sender.sendText({ scope, peerId, label }, lines.join('\n'), { ignoreTurnCap: true, bypassDedupe: true })
+      await sender.sendText({ scope, peerId, label }, lines.join('\n'), sysOpts)
       return true
     }
 
@@ -375,7 +397,7 @@ export function createInbound({
         '/schedules - 查看当前会话的活跃定时任务',
         '/help - 显示此帮助',
       ]
-      await sender.sendText({ scope, peerId, label }, lines.join('\n'), { ignoreTurnCap: true, bypassDedupe: true })
+      await sender.sendText({ scope, peerId, label }, lines.join('\n'), sysOpts)
       return true
     }
 
@@ -427,16 +449,15 @@ export function createInbound({
       return
     }
 
-    // Write daily chatlog for all allowed messages
-    if (config.chatLog !== false) {
+    function writeDailyChatLog(logText) {
+      if (config.chatLog === false) return
       const dir = resolvePeerWorkspace(config, scope, peerId)
-      if (dir) {
-        appendChatLog(
-          dir,
-          { who: `${senderName}(${senderId})`, text: info.text || '[图片]', msgId: event.message_id },
-          logger,
-        ).catch(() => {})
-      }
+      if (!dir) return
+      appendChatLog(
+        dir,
+        { who: `${senderName}(${senderId})`, text: logText || '[图片]', msgId: event.message_id },
+        logger,
+      ).catch(() => {})
     }
 
     // Resolve quoted reply metadata (needed to detect reply-to-bot in groups)
@@ -455,18 +476,22 @@ export function createInbound({
           userId: quotedUserId,
           name: quotedName,
           text: (quotedDecoded.text || '[非文字内容]').replace(/\s+/g, ' ').slice(0, 120),
+          rawText: quotedDecoded.text || '',
           images: quotedDecoded.images ?? [],
+          imageItems: quotedDecoded.imageItems ?? [],
+          forwards: quotedDecoded.forwards ?? [],
         }
       } catch (err) {
         logger?.debug?.(`[yunxi-qq-core] get_msg failed for reply ${info.replyId}: ${err?.message ?? err}`)
-        quoteInfo = { ok: false, userId: '', name: '', text: '', images: [] }
+        quoteInfo = { ok: false, userId: '', name: '', text: '', rawText: '', images: [], imageItems: [], forwards: [] }
       }
     }
     const quotedMe = Boolean(quoteInfo?.ok && selfId && quoteInfo.userId === selfId)
 
     // Group trigger check (when requireMention is true, only @bot or reply-to-bot triggers)
     if (isGroup && config.requireMention && !info.atMe && !quotedMe) {
-      // Pure in-memory ring buffer: ZERO un-triggered image binary downloads!
+      // Pure in-memory ring buffer: ZERO un-triggered image downloads & ZERO un-triggered forward RPCs!
+      writeDailyChatLog(info.text || '[图片]')
       const ownerFlag = isOwner(config, senderId)
       const ringLine = formatGroupLine(senderObj, info.text || '[图片]', {
         owner: ownerFlag,
@@ -483,6 +508,7 @@ export function createInbound({
       selfId,
     })
     if (SUPPORTED_SLASH_COMMANDS.has(parsedCmd.cmd)) {
+      writeDailyChatLog(info.text || '[图片]')
       await handleSlashCommand({
         cmd: parsedCmd.cmd,
         arg: parsedCmd.arg,
@@ -495,22 +521,6 @@ export function createInbound({
       return
     }
 
-    // Expand merged forwards only when triggered (2 levels / 25 msgs / 4000 chars, inner images as [图片])
-    let messageText = info.text
-    if (info.forwards.length > 0 && adapter) {
-      const expanded = await expandForwards(adapter, info.forwards, {
-        maxDepth: config.forwardMaxDepth ?? 2,
-        maxMessages: config.forwardMaxMessages ?? 25,
-        maxChars: config.forwardMaxChars ?? 4000,
-        selfId,
-        selfName: manager.selfName || '机器人',
-        logger,
-      })
-      if (expanded) {
-        messageText = messageText ? `${messageText}\n${expanded}` : expanded
-      }
-    }
-
     let record = await manager.obtain({ scope, peerId, label })
     proactive?.noteInbound?.(record, now)
 
@@ -518,7 +528,7 @@ export function createInbound({
     record.lastMessageAt = now
     record.label = label
 
-    // Check smooth context handoff BEFORE assembling the turn
+    // Check smooth context handoff BEFORE expanding forwards & assembling the turn
     if (contextGuard) {
       const seed = await contextGuard.maybeSwap(record)
       if (seed) {
@@ -531,19 +541,74 @@ export function createInbound({
         record.lastSenderName = prev.lastSenderName
         record.lastMessageId = prev.lastMessageId
         record.lastMessageAt = prev.lastMessageAt
+        if (prev.forwardImages instanceof Map) record.forwardImages = prev.forwardImages
+        if (Number(prev.forwardImageSeq) > 0) record.forwardImageSeq = prev.forwardImageSeq
       }
     }
 
-    // Download direct & quoted images ONLY when triggered (SSRF-guarded -> cache/inbound/ + attachments.saveImages)
+    // Expand merged forwards ONLY after trigger gating (direct & quoted; inner images strictly lazy-loaded!)
+    const forwardOpts = {
+      maxDepth: config.forwardMaxDepth ?? 2,
+      maxMessages: config.forwardMaxMessages ?? 25,
+      maxChars: config.forwardMaxChars ?? 4000,
+      selfId,
+      selfName: manager.selfName || '机器人',
+      nextImageId: makeForwardImageIdAllocator(record),
+      nowFn,
+      logger,
+    }
+
+    let totalForwardImages = 0
+    let quoteForwardText = ''
+    if (quoteInfo?.ok && Array.isArray(quoteInfo.forwards) && quoteInfo.forwards.length > 0) {
+      const expandedQuote = await expandForwardsDetailed(adapter, quoteInfo.forwards, forwardOpts)
+      if (expandedQuote.text) {
+        quoteForwardText = expandedQuote.text
+      }
+      if (expandedQuote.images.length > 0) {
+        registerForwardImages(record, expandedQuote.images)
+        totalForwardImages += expandedQuote.images.length
+      }
+    }
+
+    let messageText = info.text
+    if (info.forwards.length > 0) {
+      const expandedDirect = await expandForwardsDetailed(adapter, info.forwards, forwardOpts)
+      if (expandedDirect.text) {
+        const stripped = String(info.text ?? '').replace(/\[合并转发\]/g, '').trim()
+        messageText = stripped ? `${stripped}\n${expandedDirect.text}` : expandedDirect.text
+      }
+      if (expandedDirect.images.length > 0) {
+        registerForwardImages(record, expandedDirect.images)
+        totalForwardImages += expandedDirect.images.length
+      }
+    }
+
+    // Write daily chatlog ONCE, including expanded direct/quoted forward contents
+    const chatLogParts = []
+    if (quoteForwardText) {
+      chatLogParts.push(`[引用合并转发]\n${quoteForwardText}`)
+    }
+    chatLogParts.push(messageText || '[图片]')
+    writeDailyChatLog(chatLogParts.join('\n'))
+
+    // Download direct & quoted images ONLY when triggered (SSRF-guarded -> cache/inbound/<peerSubdir>/ + L1/L2 dedup + per-session LRU)
     const store = getAttachments?.()
     const cacheDir = resolveCacheDir()
+    const peerSubdir = peerId ? peerDirName(scope, peerId) : ''
+    const maxCacheFiles = isGroup
+      ? Math.max(1, Number(config.maxGroupInboundImages ?? 80) || 80)
+      : Math.max(1, Number(config.maxPrivateInboundImages ?? 200) || 200)
     const maxMB = Number(config.imageMaxMB) || 8
 
     let directImageBlocks = []
-    if (info.images.length > 0) {
-      const res = await loadInboundImages(info.images, {
+    const directSources = Array.isArray(info.imageItems) && info.imageItems.length > 0 ? info.imageItems : info.images
+    if (directSources.length > 0) {
+      const res = await loadInboundImages(directSources, {
         store,
         cacheDir,
+        peerSubdir,
+        maxCacheFiles,
         maxMB,
         fetchImpl,
         logger,
@@ -552,10 +617,16 @@ export function createInbound({
     }
 
     let quoteImageBlocks = []
-    if (quoteInfo?.ok && quoteInfo.images.length > 0) {
-      const res = await loadInboundImages(quoteInfo.images, {
+    const quoteSources =
+      Array.isArray(quoteInfo?.imageItems) && quoteInfo.imageItems.length > 0
+        ? quoteInfo.imageItems
+        : (quoteInfo?.images ?? [])
+    if (quoteInfo?.ok && quoteSources.length > 0) {
+      const res = await loadInboundImages(quoteSources, {
         store,
         cacheDir,
+        peerSubdir,
+        maxCacheFiles,
         maxMB,
         fetchImpl,
         logger,
@@ -587,6 +658,15 @@ export function createInbound({
     if (quoteInfo) {
       if (!quoteInfo.ok) {
         userParts.push('[引用了一条消息，但未能获取原文]')
+      } else if (quoteForwardText) {
+        const quoteAuthor = quoteInfo.userId === selfId ? '我自己' : `${quoteInfo.name}(${quoteInfo.userId})`
+        const strippedQuoteText = String(quoteInfo.rawText ?? '').replace(/\[合并转发\]/g, '').trim()
+        if (strippedQuoteText) {
+          userParts.push(`[引用 ${quoteAuthor}：${quoteInfo.text}]`)
+        } else {
+          userParts.push(`[引用 ${quoteAuthor} 的合并转发]`)
+        }
+        userParts.push(quoteForwardText)
       } else if (quoteInfo.userId === selfId) {
         userParts.push(`[引用 我自己：${quoteInfo.text}]`)
       } else {
@@ -610,6 +690,10 @@ export function createInbound({
       userParts.push(displayBody, directImageBlocks)
     } else {
       userParts.push(displayBody)
+    }
+
+    if (totalForwardImages > 0) {
+      userParts.push('[提示：合并转发中的图片（[图片#fN]）未自动下载；确需看图再调用 qq_view_image 按编号查看，单轮最多 3 张]')
     }
 
     const body = joinContent(userParts)

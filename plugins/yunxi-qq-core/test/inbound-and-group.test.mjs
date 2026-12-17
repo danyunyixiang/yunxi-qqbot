@@ -122,13 +122,13 @@ test('expandForwards enforces hard caps: max 2 levels depth, 25 messages, 4000 c
     },
   }
 
-  // 1) Depth cap = 2 and inner images stay [图片]
+  // 1) Depth cap = 2 and inner images stay lazy placeholder [图片#f1] with zero downloads
   const depthOut = await expandForwards(mockAdapter, [{ id: 'root-depth' }], {
     maxDepth: 2,
     maxMessages: 25,
     maxChars: 4000,
   })
-  assert.match(depthOut, /A：\[图片\]/)
+  assert.match(depthOut, /A：\[图片#f1\]/)
   assert.match(depthOut, /L2 text/)
   assert.doesNotMatch(depthOut, /SHOULD_NOT_APPEAR/)
   assert.equal(imageFetchCount, 0)
@@ -295,13 +295,14 @@ test('inbound pipeline: human source={kind:"user"}, notice source={kind:"plugin:
     // Wait one tick for enqueued turn
     await new Promise((r) => setTimeout(r, 30))
 
-    // SSRF localhost URL blocked, trusted QQ CDN URL downloaded and cached in cache/inbound
+    // SSRF localhost URL blocked, trusted QQ CDN URL downloaded and cached in cache/inbound/群_20001
     assert.deepEqual(fetchCalls, ['https://gchat.qpic.cn/quoted-pic.png'])
     assert.equal(savedImageBatches.length, 1)
     assert.equal(savedImageBatches[0].length, 1)
     assert.equal(savedImageBatches[0][0].mediaType, 'image/png')
-    const cachedFiles = readdirSync(join(dir, 'cache', 'inbound'))
+    const cachedFiles = readdirSync(join(dir, 'cache', 'inbound', '群_20001'))
     assert.equal(cachedFiles.length, 1)
+    assert.match(cachedFiles[0], /^qq-[a-f0-9]{16}\.png$/)
 
     // Group ring buffer background injected with plugin:yunxi-qq notice source!
     assert.equal(injects.length, 1)

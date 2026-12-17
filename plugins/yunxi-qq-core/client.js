@@ -23,7 +23,9 @@ window.__ModuleLoader__.load({
       'directPrompt', 'groupPrompt',
       'mergeWindowMs', 'groupContextMaxMessages', 'groupContextMaxAgeMinutes',
       'forwardMaxDepth', 'forwardMaxMessages', 'forwardMaxChars',
-      'maxTurnMs', 'textChunkLimit', 'splitDelayMs', 'maxMessagesPerTurn', 'dedupeWindowMs',
+      'maxTurnMs', 'textChunkLimit', 'splitDelayMs',
+      'bubbleSplitEnabled', 'bubbleSplitInGroup', 'bubbleMaxParts', 'bubbleDelayMinMs', 'bubbleDelayMaxMs',
+      'maxMessagesPerTurn', 'dedupeWindowMs',
       'showToolResults', 'chatLog',
       'contextGuard', 'contextSwapRatio', 'contextSwapMinTokens', 'contextMemoryKeep',
       'proactiveEnabled', 'proactiveGroupEnabled',
@@ -31,6 +33,7 @@ window.__ModuleLoader__.load({
       'proactiveMaxConsecutiveUnanswered', 'proactiveMaxPerDay', 'proactiveQuietHours',
       'scheduleMisfireGraceMs', 'scheduleMaxPerPeer', 'scheduleMaxTotal',
       'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
+      'maxPrivateInboundImages', 'maxGroupInboundImages',
       'debug',
     ];
     const ALLOWED_KEY_SET = new Set(CORE_ALLOWED_KEYS);
@@ -544,19 +547,23 @@ window.__ModuleLoader__.load({
         const patch = {};
         const listKeys = new Set(['privateAllow', 'groupAllow', 'ownerIds']);
         const boolKeys = new Set([
-          'requireMention', 'replyToPrivate', 'showToolResults', 'chatLog',
+          'requireMention', 'replyToPrivate', 'bubbleSplitEnabled', 'bubbleSplitInGroup',
+          'showToolResults', 'chatLog',
           'contextGuard', 'proactiveEnabled', 'proactiveGroupEnabled',
           'imageRatePrivateUnlimited', 'debug',
         ]);
         const numKeys = new Set([
           'mergeWindowMs', 'groupContextMaxMessages', 'groupContextMaxAgeMinutes',
           'forwardMaxDepth', 'forwardMaxMessages', 'forwardMaxChars',
-          'maxTurnMs', 'textChunkLimit', 'splitDelayMs', 'maxMessagesPerTurn', 'dedupeWindowMs',
+          'maxTurnMs', 'textChunkLimit', 'splitDelayMs',
+          'bubbleMaxParts', 'bubbleDelayMinMs', 'bubbleDelayMaxMs',
+          'maxMessagesPerTurn', 'dedupeWindowMs',
           'contextSwapRatio', 'contextSwapMinTokens', 'contextMemoryKeep',
           'proactiveSilentMinMs', 'proactiveSilentMaxMs', 'proactiveBackoffFactor',
           'proactiveMaxConsecutiveUnanswered', 'proactiveMaxPerDay',
           'scheduleMisfireGraceMs', 'scheduleMaxPerPeer', 'scheduleMaxTotal',
           'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
+          'maxPrivateInboundImages', 'maxGroupInboundImages',
         ]);
 
         for (let i = 0; i < dirtyKeys.length; i += 1) {
@@ -983,7 +990,7 @@ window.__ModuleLoader__.load({
                       : null);
                 }))),
 
-        /* 5. Hot-Tuning Settings Form (strict 42-key whitelist) */
+        /* 5. Hot-Tuning Settings Form (strict 49-key whitelist) */
         h('div', { className: 'yqc-card', 'data-section': 'hot-overrides' },
           h('div', { className: 'yqc-card-head' },
             h('div', { className: 'yqc-title' },
@@ -1035,11 +1042,22 @@ window.__ModuleLoader__.load({
             renderText('contextSwapMinTokens', '最小触发 Token 数', { type: 'number', min: '1000', fallback: 150000 }),
             renderText('contextMemoryKeep', '交接保留轮数', { type: 'number', min: '1', fallback: 30 })),
 
-          h('div', { className: 'yqc-subtitle' }, '发图速率限制'),
+          h('div', { className: 'yqc-subtitle' }, '拟人分条与气泡节奏'),
+          renderToggle('bubbleSplitEnabled', '启用拟人分条发送 (bubbleSplitEnabled)', '仅按显式分隔符 ||| 拆分气泡；关闭时自动剥离非代码区 |||，绝不裸露给用户', true),
+          renderToggle('bubbleSplitInGroup', '允许群聊拟人分条 (bubbleSplitInGroup)', '默认关闭以防群内刷屏；关闭时群聊自动剥离 ||| 并合为单条发送', false),
+          h('div', { className: 'yqc-grid3' },
+            renderText('bubbleMaxParts', '单次最大气泡数 (1~6)', { type: 'number', min: '1', max: '6', fallback: 3, hint: '超限部分合并进末条，绝不丢字' }),
+            renderText('bubbleDelayMinMs', '气泡随机延迟下限 (ms)', { type: 'number', min: '0', max: '5000', fallback: 400 }),
+            renderText('bubbleDelayMaxMs', '气泡随机延迟上限 (ms)', { type: 'number', min: '0', max: '8000', fallback: 1100 })),
+
+          h('div', { className: 'yqc-subtitle' }, '发图速率与入站图片缓存配额'),
           renderToggle('imageRatePrivateUnlimited', '私聊发图不限速 (imageRatePrivateUnlimited)', '开启后私聊发图和表情包不受群限流影响', true),
           h('div', { className: 'yqc-grid2' },
             renderText('imageRateGroupGapSec', '群聊发图最小间隔 (秒)', { type: 'number', min: '0', fallback: 30 }),
             renderText('imageRateGroupMaxPerHour', '群聊每小时发图上限', { type: 'number', min: '0', fallback: 10 })),
+          h('div', { className: 'yqc-grid2' },
+            renderText('maxPrivateInboundImages', '私聊入站图片缓存上限 (10~2000)', { type: 'number', min: '10', max: '2000', fallback: 200, hint: '按私聊会话目录独立 LRU 保留' }),
+            renderText('maxGroupInboundImages', '群聊入站图片缓存上限 (10~2000)', { type: 'number', min: '10', max: '2000', fallback: 80, hint: '按群聊会话目录独立 LRU 保留' })),
 
           h('details', { className: 'yqc-details' },
             h('summary', null, '高级热调参数（补充提示词、合并转发上限、出站切分、定时配额与调试）'),

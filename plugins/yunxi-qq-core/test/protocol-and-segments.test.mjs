@@ -33,7 +33,7 @@ test('segment decoder handles OneBot array segments without share card parsing o
   assert.equal(decoded.atMe, true)
   assert.deepEqual(decoded.images, ['https://gchat.qpic.cn/demo.png'])
   assert.equal(decoded.records.length, 1)
-  assert.deepEqual(decoded.forwards, [{ id: 'fwd_abc-123' }])
+  assert.deepEqual(decoded.forwards, [{ id: 'fwd_abc-123', resId: 'fwd_abc-123', content: null }])
   assert.match(decoded.text, /@小云 你好 \[图片\]\[语音\]\[卡片消息\]\[卡片消息\]\[合并转发\]/)
   // Share card inner text MUST NOT be parsed
   assert.doesNotMatch(decoded.text, /secret|structmsg/)

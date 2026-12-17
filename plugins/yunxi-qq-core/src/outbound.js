@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { auditOutbound } from './audit.js'
 import { appendChatLog } from './chatlog.js'
-import { sleep, splitText } from './chunk.js'
+import { computeBubbleDelayMs, prepareOutboundBubbles, sleep, splitText } from './chunk.js'
 import {
   extractText,
   hasSelfSendingToolUse,
@@ -138,6 +138,7 @@ export function createSender({
   proactive = null,
   imageRateLimiter = null,
   sleepImpl = sleep,
+  randomImpl = Math.random,
 }) {
   const limiter = imageRateLimiter || createImageRateLimiter(config)
   const dedupeByPeer = new Map() // `${scope}:${peerId}` -> { text, at, messageId }
@@ -235,26 +236,68 @@ export function createSender({
       }
     }
 
-    // 5s duplicate text suppression
-    const dedupeMs = Math.max(0, Number(config.dedupeWindowMs ?? 5000))
-    const peerKey = `${target.scope}:${target.peerId}`
-    const now = Date.now()
-    const prev = dedupeByPeer.get(peerKey)
-    if (!opts.bypassDedupe && dedupeMs > 0 && prev && prev.text === spoken && now - prev.at < dedupeMs) {
-      logger?.info?.(`[yunxi-qq-core] Deduped identical outbound text within ${dedupeMs}ms for ${target.label}`)
-      return { ok: true, chunks: 0, messageId: prev.messageId || 0, target: target.label, skipped: true }
+    // Prepare outbound chunks:
+    // - System / slash command messages (`opts.noBubbleSplit === true`) bypass `|||` bubble splitting
+    //   and short-chat blank-line folding, going straight to `splitText(spoken, textChunkLimit)`.
+    // - Normal chat messages go through lexical-safe `prepareOutboundBubbles(...)`.
+    const chunkLimit = config.textChunkLimit ?? 1500
+    let chunks
+    let normalizedFullText
+    if (opts?.noBubbleSplit === true) {
+      chunks = splitText(spoken, chunkLimit)
+      normalizedFullText = spoken
+    } else {
+      const isGroup = target.scope === 'group'
+      const allowBubble = Boolean(config.bubbleSplitEnabled ?? true) && (!isGroup || Boolean(config.bubbleSplitInGroup))
+      chunks = prepareOutboundBubbles(spoken, {
+        enableBubbleSplit: allowBubble,
+        maxParts: config.bubbleMaxParts ?? 3,
+        chunkLimit,
+      })
+      normalizedFullText = chunks.join('\n')
     }
 
-    const chunks = splitText(spoken, config.textChunkLimit ?? 1500)
     if (chunks.length === 0) {
       return { ok: true, chunks: 0, messageId: 0, target: target.label, skipped: true }
     }
 
+    // 5s duplicate text suppression (on normalized full text after `|||` / blank-line normalization)
+    const dedupeMs = Math.max(0, Number(config.dedupeWindowMs ?? 5000))
+    const peerKey = `${target.scope}:${target.peerId}`
+    const now = Date.now()
+    const prev = dedupeByPeer.get(peerKey)
+    if (!opts.bypassDedupe && dedupeMs > 0 && prev && prev.text === normalizedFullText && now - prev.at < dedupeMs) {
+      logger?.info?.(`[yunxi-qq-core] Deduped identical outbound text within ${dedupeMs}ms for ${target.label}`)
+      return { ok: true, chunks: 0, messageId: prev.messageId || 0, target: target.label, skipped: true }
+    }
+
+    // Guard against silent truncation when remaining turn quota < chunks.length:
+    // merge overflow tail bubbles into the last allowed bubble instead of dropping text.
+    let sendChunks = chunks
+    if (target.record && !opts.ignoreTurnCap) {
+      const remaining = maxPerTurn - (Number(target.record.turnSends) || 0)
+      if (remaining <= 0) {
+        return {
+          ok: false,
+          chunks: 0,
+          messageId: 0,
+          target: target.label,
+          reason: `已达单轮发送上限（${maxPerTurn} 条）`,
+        }
+      }
+      if (sendChunks.length > remaining) {
+        const head = sendChunks.slice(0, remaining - 1)
+        const mergedTail = sendChunks.slice(remaining - 1).join('\n')
+        sendChunks = [...head, mergedTail]
+      }
+    }
+
     let sentCount = 0
     let lastMessageId = 0
+    const sentChunks = []
     const splitDelayMs = Math.max(0, Number(config.splitDelayMs ?? 400))
 
-    for (let i = 0; i < chunks.length; i += 1) {
+    for (let i = 0; i < sendChunks.length; i += 1) {
       if (target.record && !opts.ignoreTurnCap && (Number(target.record.turnSends) || 0) >= maxPerTurn) {
         break
       }
@@ -262,7 +305,7 @@ export function createSender({
         const res = await adapter.sendText({
           scope: target.scope,
           peerId: target.peerId,
-          text: chunks[i],
+          text: sendChunks[i],
           replyMessageId: i === 0 ? Number(opts.replyMessageId || 0) : 0,
         })
         const msgId = Number(res?.messageId ?? 0)
@@ -270,6 +313,7 @@ export function createSender({
           lastMessageId = msgId
           if (target.record) target.record.lastSentMessageId = msgId
         }
+        sentChunks.push(sendChunks[i])
         sentCount += 1
         if (target.record && !opts.ignoreTurnCap) {
           target.record.turnSends = (Number(target.record.turnSends) || 0) + 1
@@ -288,19 +332,27 @@ export function createSender({
         break
       }
 
-      if (i < chunks.length - 1 && splitDelayMs > 0) {
-        await sleepImpl(splitDelayMs)
+      if (i < sendChunks.length - 1) {
+        const delayMs =
+          opts?.noBubbleSplit === true
+            ? splitDelayMs
+            : computeBubbleDelayMs(config.bubbleDelayMinMs ?? 400, config.bubbleDelayMaxMs ?? 1100, randomImpl)
+        if (delayMs > 0) {
+          await sleepImpl(delayMs)
+        }
       }
     }
 
     if (sentCount > 0) {
-      dedupeByPeer.set(peerKey, { text: spoken, at: Date.now(), messageId: lastMessageId })
+      const deliveredText = sentChunks.join('\n')
+      const dedupeText = sentChunks.length === sendChunks.length ? normalizedFullText : deliveredText
+      dedupeByPeer.set(peerKey, { text: dedupeText, at: Date.now(), messageId: lastMessageId })
       if (target.record) {
-        target.record.lastSend = { text: spoken, at: Date.now(), messageId: lastMessageId }
+        target.record.lastSend = { text: deliveredText, at: Date.now(), messageId: lastMessageId }
         proactive?.noteOutbound?.(target.record)
         proactive?.noteDelivered?.(target.record)
       }
-      noteSelfUtterance(target, spoken)
+      noteSelfUtterance(target, deliveredText)
       if (target.scope === 'private' && typeof adapter.setInputStatus === 'function') {
         adapter.setInputStatus(target.peerId, false).catch(() => {})
       }
@@ -440,7 +492,7 @@ export function createOutbound({ manager, config, logger = console, sender, proa
         }
       }
       if (config.showToolResults && name) {
-        await sender.sendText(record, `🔧 调用 ${name}`, { bypassDedupe: true })
+        await sender.sendText(record, `🔧 调用 ${name}`, { bypassDedupe: true, noBubbleSplit: true })
       }
       return
     }
@@ -449,6 +501,7 @@ export function createOutbound({ manager, config, logger = console, sender, proa
       if (config.showToolResults && data.error) {
         await sender.sendText(record, `⚠️ 工具失败: ${data.error.message ?? data.error.code ?? data.error}`, {
           bypassDedupe: true,
+          noBubbleSplit: true,
         })
       }
       return
@@ -502,11 +555,18 @@ export function createOutbound({ manager, config, logger = console, sender, proa
         logger?.warn?.(`[yunxi-qq-core] Turn ended with error in ${record.label}: ${errMsg}`)
         record.turnSends = 0
         record.proactiveTurnAt = 0
-        await sender.sendText(record, `⚠️ ${errMsg}`, { bypassDedupe: true })
+        await sender.sendText(record, `⚠️ ${errMsg}`, { bypassDedupe: true, noBubbleSplit: true })
         return
       }
 
-      const combined = collected.join('\n\n').trim()
+      const mergedParts = []
+      for (const part of collected) {
+        const trimmed = String(part ?? '').trim()
+        if (!trimmed) continue
+        if (mergedParts.includes(trimmed)) continue
+        mergedParts.push(trimmed)
+      }
+      const combined = mergedParts.join('\n').trim()
       if (combined) {
         const deduped = sentByTools.length > 0 ? stripToolSentDuplicates(combined, sentByTools) : combined
         if (deduped) {

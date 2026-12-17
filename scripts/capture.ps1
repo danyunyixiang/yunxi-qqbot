@@ -21,7 +21,9 @@ $CoreAllowedKeys = @(
     'directPrompt', 'groupPrompt',
     'mergeWindowMs', 'groupContextMaxMessages', 'groupContextMaxAgeMinutes',
     'forwardMaxDepth', 'forwardMaxMessages', 'forwardMaxChars',
-    'maxTurnMs', 'textChunkLimit', 'splitDelayMs', 'maxMessagesPerTurn', 'dedupeWindowMs',
+    'maxTurnMs', 'textChunkLimit', 'splitDelayMs',
+    'bubbleSplitEnabled', 'bubbleSplitInGroup', 'bubbleMaxParts', 'bubbleDelayMinMs', 'bubbleDelayMaxMs',
+    'maxMessagesPerTurn', 'dedupeWindowMs',
     'showToolResults', 'chatLog',
     'contextGuard', 'contextSwapRatio', 'contextSwapMinTokens', 'contextMemoryKeep',
     'proactiveEnabled', 'proactiveGroupEnabled',
@@ -29,6 +31,7 @@ $CoreAllowedKeys = @(
     'proactiveMaxConsecutiveUnanswered', 'proactiveMaxPerDay', 'proactiveQuietHours',
     'scheduleMisfireGraceMs', 'scheduleMaxPerPeer', 'scheduleMaxTotal',
     'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
+    'maxPrivateInboundImages', 'maxGroupInboundImages',
     'debug'
 )
 
