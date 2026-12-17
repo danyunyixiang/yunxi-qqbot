@@ -2,6 +2,35 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.1.0] - 2026-12-17
+
+围绕合并转发解析与省流看图、按会话分目录图片缓存与去重、以及 `|||` 词法状态机拟人分条完成一轮稳定性加固与回归测试补齐（对应提交 `134e086`）。
+
+### 新增
+
+- **合并转发按需懒加载看图（`yunxi-qq-core`）**
+  - 新增第 8 支核心工具 `qq_view_image`：合并转发展开时对内部图片一律仅渲染轻量占位 `[图片#f1]`（0 预下载、0 额外图片 token），由 AI 在需要时按编号按需加载；强制校验会话隔离边界与**单轮硬上限 3 张**（采用 `await` 前同步预占 + `try/finally` 失败退还机制，杜绝并行工具调用 TOCTOU 越界）。
+  - 新增 [`docs/KNOWN-ISSUES.md`](./docs/KNOWN-ISSUES.md)、[`docs/UPDATE-CHECKLIST.md`](./docs/UPDATE-CHECKLIST.md) 与 [`docs/PLANNED-CHANGES.md`](./docs/PLANNED-CHANGES.md)，建立「待实施计划 → 更新验收清单 → 变更日志与已知问题」完整文档闭环。
+- **按会话分目录入站图片缓存与双层去重（`yunxi-qq-core`）**
+  - `cache/inbound/` 升级为按会话隔离目录（`私聊_<uin>/`、`群_<gid>/`），新增按会话目录独立 LRU 配额裁剪（热配置 `maxPrivateInboundImages` 默认 `200`、`maxGroupInboundImages` 默认 `80`），杜绝群聊刷图挤占私聊缓存。
+  - 新增 **L1 进程内有界 LRU**（先过 SSRF 域名白名单校验，命中免重复下载 QQ CDN）+ **L2 SHA-256 内容寻址落盘**（`qq-<16hex>.<ext>`），复用旧图时同步 `utimes` 刷新 `mtime` 以兼容媒体工具按最新文件选图。
+- **出站 `|||` 词法状态机拟人分条引擎（`yunxi-qq-core`）**
+  - 新增独立词法扫描状态机（`chunk.js`），完整保护 Markdown 围栏代码块（含同行闭合后接新代码块）、行内反引号代码与 GFM 表格（含 1~3 短横分隔行），仅在非保护文本区按 `|||` 分条。
+  - 新增 5 项分条热配置（`bubbleSplitEnabled`、`bubbleSplitInGroup`、`bubbleMaxParts`、`bubbleDelayMinMs`、`bubbleDelayMaxMs`），默认私聊开启、群聊关闭（关闭时强制剥离非代码区残留 `|||` 绝不裸露）、单次最多 3 气泡（超出或遇本轮配额不足时合并尾段绝不丢字）、气泡间 `400~1100ms` 随机拟人延迟。
+  - 新增完整回归测试套件 `plugins/yunxi-qq-core/test/forward-media-cache.test.mjs` 与 `plugins/yunxi-qq-core/test/outbound-split.test.mjs`。
+
+### 变更与优化
+
+- **四端热配置白名单同步（42 → 49 键）**：`yunxi-qq-core` 的 `config.js`、`client.js` 控制台设置页、`scripts/capture.ps1` 及私有仓 `qq-core.overrides.json.tmpl` 保持严格 49 键顺序一致。
+- **富媒体插件缓存卫生加固（`yunxi-qq-media`）**：`pruneCacheDir` 裁剪完成后自底向上清理空日期子目录（绝不误删根目录）；启动时安全清理 `cache/tmp` 孤儿残留；`qq_save_sticker` 与 `qq_tag_image` 省略 `path` 时优先查找当前会话对应的入站缓存子目录，防止跨会话误抓图片；冷模板显式透传 `inboundImageCacheDir`。
+- **提示词与短聊排版收敛**：在 `templates/profile/cordis.patch.yml.tmpl` 补充 `|||` 拟人分条克制规则与 `qq_view_image` 按需看图指引；对 ≤ 300 字的非结构化短聊气泡自动折叠 `\n\n` 为单换行，阻断长会话空行漂移；系统/斜杠命令统一传 `noBubbleSplit: true` 豁免。
+
+### 修复
+
+- 修复 NapCat 嵌套合并转发因丢弃内联 `data.content` 后二次调用 `get_forward_msg` 必然失败的缺陷；同步兼容标准 OneBot `node` 节点与 `raw_message` 兜底、修复嵌套 `charCount` 双倍计费、升级展开失败日志为 `warn`、对机器人自身消息标注 `我自己(昵称)` 并去重 `[合并转发]` 重复头部。
+- 修复群聊与私聊引用（reply）合并转发时 `quoteInfo` 丢弃 `forwards` 导致 AI 看不到转发内容的缺陷，并调整 `appendChatLog` 时机使展开内容单次准确写入当日聊天记录。
+- 修复 `outbound.js` 同轮多段 `assistant/message` 硬拼 `\n\n` 二次注入空行的问题，以及 `sanitize.js` 中 `stripToolSentDuplicates` 未命中去重时误压平段落结构的不一致行为。
+
 ## [1.0.0] - 2026-12-16
 
 首个正式发行版本，完成四域物理隔离重构、双自研解耦插件落地、全套 Windows 运维工具链与完整中文文档。

@@ -7,7 +7,7 @@
 ## 核心特性
 
 - **双自研插件彻底解耦**：
-  - [**`yunxi-qq-core`**](./plugins/yunxi-qq-core/README.md)：独立可复用的 OneBot 11 QQ 通道插件，内置按对象工作区隔离（`私聊_<uin>` / `群_<gid>`）、原子持久化会话账本、纯内存群聊环形背景缓冲、引用原图下载与合并转发限流展开、支持离线 Misfire 策略的持久化定时引擎、自适应冷场主动开口、7 支精炼 AI 工具，以及原生 DSH `设置 → QQ 通道` 控制台。
+  - [**`yunxi-qq-core`**](./plugins/yunxi-qq-core/README.md)：独立可复用的 OneBot 11 QQ 通道插件，内置按对象工作区隔离（`私聊_<uin>` / `群_<gid>`）、原子持久化会话账本、纯内存群聊环形背景缓冲、按会话去重的入站图片缓存、引用原图与合并转发按需展开（含懒加载 `qq_view_image`）、`|||` 词法状态机拟人分条、支持离线 Misfire 策略的持久化定时引擎、自适应冷场主动开口、8 支精炼 AI 工具，以及原生 DSH `设置 → QQ 通道` 控制台。
   - [**`yunxi-qq-media`**](./plugins/yunxi-qq-media/README.md)：可独立安装的富媒体与表情包闭环插件，提供 Fish Audio S3 / 本地 Qwen3-TTS 双后端语音合成（纯 Node.js 零依赖 WAV 响度均衡 + mp3/opus `volumeDb` 透传）、ComfyUI 生图归档、表情包收藏/列表/发送完整闭环、PixAI 打标与 Anima/MOSS 提示词工具、防抖门卫、跨盘自愈，以及安全对接 DSH `credentials` 的 `设置 → QQ 富媒体` 控制台。
 - **冷热分层与单向渲染**：
   - **冷架构层**由 `${{VAR}}` 模板 + 私有机器配置表 + 本机 `.env.local` 通过 `deploy.ps1` 单向渲染；`dsh-mneme` 的 `scopeHardWallWorkspaces` 自动由白名单派生，杜绝手写漂移。
@@ -91,6 +91,10 @@ yunxi-qqbot/
 │   ├── start-qq-bot.ps1        # 启动 NapCat + 独立 DSH Profile
 │   ├── stop-qq-bot.ps1         # 精确停止当前 Profile（不伤其他 Profile）
 │   └── restart-dsh-only.ps1    # 不断 QQ 仅重启 DSH 宿主
+├── docs/
+│   ├── UPDATE-CHECKLIST.md     # 每次更新完成后标准作业清单（含 AI DoD）
+│   ├── PLANNED-CHANGES.md      # 待实施变更计划与规格书（脱敏）
+│   └── KNOWN-ISSUES.md         # 已知上游限制与待跟进问题记录
 ├── .githooks/pre-commit        # 可移植提交前隐私拦截钩子
 ├── machine.example.json        # 私有机器配置表脱敏示例
 ├── .env.example                # 本机 Token 变量示例
@@ -232,4 +236,7 @@ pwsh -File scripts/doctor.ps1
 - [`plugins/yunxi-qq-core/README.md`](./plugins/yunxi-qq-core/README.md) — QQ 通道、定时引擎、斜杠命令与设置页控制台详细文档
 - [`plugins/yunxi-qq-media/README.md`](./plugins/yunxi-qq-media/README.md) — TTS、表情包闭环、生图打标、凭据安全与控制台详细文档
 - [`assets/dsh-comfyui/MODEL_MANIFEST.md`](./assets/dsh-comfyui/MODEL_MANIFEST.md) — ComfyUI 3 套受管工作流所需模型权重与自定义节点清单
+- [`docs/UPDATE-CHECKLIST.md`](./docs/UPDATE-CHECKLIST.md) — 每次更新完成后的速查表、命令块、核销闭环与 AI 收尾硬性标准
+- [`docs/PLANNED-CHANGES.md`](./docs/PLANNED-CHANGES.md) — 待实施变更计划与规格书（脱敏，完工后核销入 `CHANGELOG.md`）
+- [`docs/KNOWN-ISSUES.md`](./docs/KNOWN-ISSUES.md) — 已知上游限制与待跟进问题记录
 - [`CHANGELOG.md`](./CHANGELOG.md) — 版本变更记录
