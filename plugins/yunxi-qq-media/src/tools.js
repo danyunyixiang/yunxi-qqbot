@@ -46,11 +46,11 @@ export function createMediaToolRegistrar(ctx, controller) {
 
     const ttsToolDescription =
       rt.ttsBackend === 'fish'
-        ? `调用 Fish Audio 云端语音引擎（${rt.fishModel}）合成语音条并按日期归档至 ${rt.ttsOutputDir}，生成后请立刻调用 qq_send_voice(file) 发送到 QQ。` +
+        ? `调用 Fish Audio 云端语音引擎（${rt.fishModel}）合成语音条并按会话归档至 ${rt.ttsOutputDir}，生成后请立刻调用 qq_send_voice(file) 发送到 QQ。` +
           '【防冷场流程】调用本工具前请先用 qq_send 给对方回一句简短自然的文字，再合成并发送语音条。' +
           `【音色选择与换声说明】${voiceCatalogHint} 平时默认留空 voice 使用「${defaultVoiceName}」；若换用非默认音色，请在发语音前的文字里自然告知对方。传入不存在的音色名会直接报错。` +
           '【情绪标签】Fish S3 支持在 text 中穿插英文内联情绪标签（如 [chuckle]、[laugh]、[whisper]、[sigh]）。'
-        : `调用本机 Qwen3-TTS VoiceDesign 模型生成语音条（WAV），按日期归档到 ${rt.ttsOutputDir}，生成后请立刻调用 qq_send_voice(file) 发给 QQ。` +
+        : `调用本机 Qwen3-TTS VoiceDesign 模型生成语音条（WAV），按会话归档到 ${rt.ttsOutputDir}，生成后请立刻调用 qq_send_voice(file) 发给 QQ。` +
           '【重要流程】调用前请先用 qq_send 给用户回一句简短的话，避免对方干等。';
 
     const voiceParamDesc =
@@ -94,10 +94,12 @@ export function createMediaToolRegistrar(ctx, controller) {
             schema: { type: 'string' },
             render: (_args, value) => [{ type: 'text', text: value }],
           },
-          async execute(args) {
+          async execute(args, exec) {
             const live = controller.getRuntime();
             return await executeTtsSpeak(ctx, live, args, {
               ...deps,
+              exec,
+              yunxiQq: controller.getYunxiQq(),
               logger: controller.logger,
             });
           },
@@ -112,7 +114,7 @@ export function createMediaToolRegistrar(ctx, controller) {
           name: 'qq_fetch_comfy_image',
           timeoutMs: 60000,
           description:
-            `在 comfyui_workflow 生成图片成功后，使用本工具从本机 ComfyUI 拉取图片并按日期归档到 ${rt.generatedImageDir}，然后把返回的文件路径传给 qq_send_image 发送到 QQ（严禁自己拼 ComfyUI 硬盘路径或把 /comfyui/media 链接发到 QQ）。`,
+            `在 comfyui_workflow 生成图片成功后，使用本工具从本机 ComfyUI 拉取图片并按会话归档到 ${rt.generatedImageDir}，然后把返回的文件路径传给 qq_send_image 发送到 QQ（严禁自己拼 ComfyUI 硬盘路径或把 /comfyui/media 链接发到 QQ）。`,
           parameters: {
             filename: {
               type: 'string',
@@ -132,11 +134,13 @@ export function createMediaToolRegistrar(ctx, controller) {
             schema: { type: 'string' },
             render: (_args, value) => [{ type: 'text', text: value }],
           },
-          async execute(args) {
+          async execute(args, exec) {
             const live = controller.getRuntime();
             const res = await fetchComfyImage(live, args, {
               fetchFn: deps.fetchFn ?? fetch,
               now: deps.now,
+              exec,
+              yunxiQq: controller.getYunxiQq(),
             });
             return res.text;
           },

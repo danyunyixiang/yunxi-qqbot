@@ -3,7 +3,7 @@ import { basename, extname, join } from 'node:path';
 import { pruneCacheDir } from './atomic-fs.js';
 import { assertLoopbackUrl } from './config.js';
 import { sniffImageExt } from './stickers.js';
-import { dateStamp, safeSlug, timeStamp } from './tts.js';
+import { compactDateStamp, resolvePeerCacheTarget, safeSlug, timeStamp } from './tts.js';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
 const ALLOWED_COMFY_TYPES = new Set(['output', 'temp', 'input']);
@@ -92,7 +92,11 @@ export function parseComfyImageRequest(args, defaultComfyOrigin) {
   };
 }
 
-export async function fetchComfyImage(rt, args, { fetchFn = fetch, now = new Date() } = {}) {
+export async function fetchComfyImage(
+  rt,
+  args,
+  { fetchFn = fetch, now = new Date(), exec = undefined, yunxiQq = null, peerDir = undefined } = {},
+) {
   const req = parseComfyImageRequest(args, rt.comfyOrigin);
 
   const res = await fetchFn(req.viewUrl, { signal: AbortSignal.timeout(30000) });
@@ -104,14 +108,21 @@ export async function fetchComfyImage(rt, args, { fetchFn = fetch, now = new Dat
     throw new Error('ComfyUI 返回的图片内容为空或异常过短');
   }
 
-  const dayDir = join(rt.generatedImageDir, dateStamp(now));
-  await mkdir(dayDir, { recursive: true });
+  const { targetDir, limit } = resolvePeerCacheTarget(rt.generatedImageDir, {
+    peerDir,
+    exec,
+    yunxiQq,
+    privateLimit: rt.maxPrivateGeneratedImages,
+    groupLimit: rt.maxGroupGeneratedImages,
+    fallbackLimit: rt.maxGeneratedImages,
+  });
+  await mkdir(targetDir, { recursive: true });
   const ext = sniffImageExt(imgBuf, extname(req.filename));
   const tag = safeSlug(args?.label || req.subfolder || basename(req.filename, extname(req.filename)), 20);
-  const outName = `${timeStamp(now)}-${tag}${ext}`;
-  const outPath = join(dayDir, outName);
+  const outName = `${compactDateStamp(now)}-${timeStamp(now)}-${tag}${ext}`;
+  const outPath = join(targetDir, outName);
   await writeFile(outPath, imgBuf);
-  await pruneCacheDir(rt.generatedImageDir, rt.maxGeneratedImages, IMAGE_EXTS);
+  await pruneCacheDir(targetDir, limit, IMAGE_EXTS);
 
   return {
     outPath,

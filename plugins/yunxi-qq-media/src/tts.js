@@ -5,19 +5,53 @@ import https from 'node:https';
 import { join } from 'node:path';
 import tls from 'node:tls';
 import { pruneCacheDir } from './atomic-fs.js';
+import { resolveSessionPeerDirName } from './stickers.js';
 
 export const FISH_ALLOWED_HOST = 'api.fish.audio';
 export const FISH_TTS_URL = `https://${FISH_ALLOWED_HOST}/v1/tts`;
 const AUDIO_EXTS = new Set(['.wav', '.mp3', '.opus']);
+const SAFE_PEER_DIR_RE = /^(?:私聊|群)_[^\\/]+$/;
 
 export function dateStamp(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+export function compactDateStamp(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+}
+
 export function timeStamp(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/**
+ * Resolve per-session cache subdirectory (`私聊_<uin>` / `群_<gid>`, falling back to `_shared`)
+ * and its independent retention limit.
+ */
+export function resolvePeerCacheTarget(
+  baseDir,
+  { peerDir = undefined, exec = undefined, yunxiQq = null, privateLimit, groupLimit, fallbackLimit } = {},
+) {
+  const rawPeer =
+    peerDir !== undefined && peerDir !== null
+      ? String(peerDir).trim()
+      : resolveSessionPeerDirName({ exec, yunxiQq });
+  const safePeer = SAFE_PEER_DIR_RE.test(rawPeer) ? rawPeer : '';
+  const subdir = safePeer || '_shared';
+  const limit = safePeer.startsWith('私聊_')
+    ? privateLimit
+    : safePeer.startsWith('群_')
+      ? groupLimit
+      : fallbackLimit;
+  return {
+    peerDir: safePeer,
+    subdir,
+    targetDir: join(baseDir, subdir),
+    limit,
+  };
 }
 
 export function safeSlug(text, maxLen = 18) {
@@ -603,12 +637,19 @@ export async function executeTtsSpeak(ctx, rt, args, deps = {}) {
       : await synthesizeWithLocal(rt, { text, instructions: args?.instructions, speed }, deps);
 
   const now = deps.now ?? new Date();
-  const dayDir = join(rt.ttsOutputDir, dateStamp(now));
-  await mkdir(dayDir, { recursive: true });
-  const fileName = `${timeStamp(now)}-${safeSlug(text, 14)}${result.ext}`;
-  const filePath = join(dayDir, fileName);
+  const { targetDir, limit } = resolvePeerCacheTarget(rt.ttsOutputDir, {
+    peerDir: deps.peerDir,
+    exec: deps.exec,
+    yunxiQq: deps.yunxiQq,
+    privateLimit: rt.maxPrivateTtsCacheFiles,
+    groupLimit: rt.maxGroupTtsCacheFiles,
+    fallbackLimit: rt.maxTtsCacheFiles,
+  });
+  await mkdir(targetDir, { recursive: true });
+  const fileName = `${compactDateStamp(now)}-${timeStamp(now)}-${safeSlug(text, 14)}${result.ext}`;
+  const filePath = join(targetDir, fileName);
   await writeFile(filePath, result.audioBuf);
-  await pruneCacheDir(rt.ttsOutputDir, rt.maxTtsCacheFiles, AUDIO_EXTS);
+  await pruneCacheDir(targetDir, limit, AUDIO_EXTS);
 
   const switchTag = result.isDefault ? '' : ' [非默认音色，请顺口向对方说明]';
   return `语音已就绪：${filePath}（${result.voiceSummary}）${switchTag}`;

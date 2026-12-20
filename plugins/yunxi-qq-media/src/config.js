@@ -6,7 +6,7 @@ import z from '@deepseek-ai/schemastery';
 import { writeJsonAtomic } from './atomic-fs.js';
 
 /**
- * Exact 20-key hot override whitelist matching scripts/capture.ps1 ($MediaAllowedKeys).
+ * Exact 24-key hot override whitelist matching scripts/capture.ps1 ($MediaAllowedKeys).
  */
 export const MEDIA_OVERRIDE_WHITELIST = Object.freeze([
   'ttsBackend',
@@ -29,6 +29,10 @@ export const MEDIA_OVERRIDE_WHITELIST = Object.freeze([
   'imageRateGroupMaxPerHour',
   'maxTtsCacheFiles',
   'maxGeneratedImages',
+  'maxPrivateTtsCacheFiles',
+  'maxGroupTtsCacheFiles',
+  'maxPrivateGeneratedImages',
+  'maxGroupGeneratedImages',
 ]);
 
 export const MEDIA_OVERRIDE_SET = new Set(MEDIA_OVERRIDE_WHITELIST);
@@ -93,7 +97,7 @@ export const Config = z.object({
   localTtsBaseUrl: z.string().default('http://127.0.0.1:7860').description('本机 Qwen3-TTS API 地址（仅允许回环）'),
   localTtsModel: z.string().default('Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign').description('本机 Qwen3-TTS 模型名'),
 
-  // Hot-tunable parameters (20-key whitelist persisted in state/qq-media.overrides.json)
+  // Hot-tunable parameters (24-key whitelist persisted in state/qq-media.overrides.json)
   ttsBackend: z
     .union([
       z.const('fish').description('Fish Audio 云端 API'),
@@ -137,8 +141,12 @@ export const Config = z.object({
   imageRatePrivateUnlimited: z.boolean().default(true).description('私聊发图是否不限速'),
   imageRateGroupGapSec: z.number().min(0).max(3600).default(30).description('群聊发图最小间隔秒数'),
   imageRateGroupMaxPerHour: z.number().min(0).max(500).default(10).description('群聊每小时最多发图张数'),
-  maxTtsCacheFiles: z.number().min(0).max(5000).default(80).description('TTS 缓存最多保留文件数'),
-  maxGeneratedImages: z.number().min(0).max(5000).default(100).description('生成图缓存最多保留文件数'),
+  maxTtsCacheFiles: z.number().min(0).max(5000).default(80).description('TTS _shared 兜底缓存最多保留文件数'),
+  maxGeneratedImages: z.number().min(0).max(5000).default(100).description('生图 _shared 兜底缓存最多保留文件数'),
+  maxPrivateTtsCacheFiles: z.number().min(5).max(500).default(30).description('单私聊会话 TTS 缓存最多保留文件数'),
+  maxGroupTtsCacheFiles: z.number().min(5).max(500).default(15).description('单群聊会话 TTS 缓存最多保留文件数'),
+  maxPrivateGeneratedImages: z.number().min(5).max(500).default(30).description('单私聊会话生图缓存最多保留文件数'),
+  maxGroupGeneratedImages: z.number().min(5).max(500).default(15).description('单群聊会话生图缓存最多保留文件数'),
 });
 
 export function runtimeConfigOf(config) {
@@ -314,13 +322,33 @@ function coerceOverrideField(key, rawValue) {
       if (!Number.isFinite(n)) throw new Error('maxGeneratedImages 必须为数字');
       return Math.floor(clampNum(n, 0, 5000, 100));
     }
+    case 'maxPrivateTtsCacheFiles': {
+      const n = Number(rawValue);
+      if (!Number.isFinite(n)) throw new Error('maxPrivateTtsCacheFiles 必须为数字');
+      return Math.floor(clampNum(n, 5, 500, 30));
+    }
+    case 'maxGroupTtsCacheFiles': {
+      const n = Number(rawValue);
+      if (!Number.isFinite(n)) throw new Error('maxGroupTtsCacheFiles 必须为数字');
+      return Math.floor(clampNum(n, 5, 500, 15));
+    }
+    case 'maxPrivateGeneratedImages': {
+      const n = Number(rawValue);
+      if (!Number.isFinite(n)) throw new Error('maxPrivateGeneratedImages 必须为数字');
+      return Math.floor(clampNum(n, 5, 500, 30));
+    }
+    case 'maxGroupGeneratedImages': {
+      const n = Number(rawValue);
+      if (!Number.isFinite(n)) throw new Error('maxGroupGeneratedImages 必须为数字');
+      return Math.floor(clampNum(n, 5, 500, 15));
+    }
     default:
       throw new Error(`未在白名单内的字段: ${key}`);
   }
 }
 
 /**
- * Filter loaded disk overrides strictly to the 20-key whitelist, dropping any forbidden/unknown key.
+ * Filter loaded disk overrides strictly to the 24-key whitelist, dropping any forbidden/unknown key.
  */
 export function filterStoredOverrides(rawObj) {
   const clean = {};
@@ -367,7 +395,7 @@ export function validateOverridePatch(patch, existingOverrides = {}) {
       parts.push(`禁止写入受保护字段: ${forbiddenHits.join(', ')}`);
     }
     if (unknownHits.length > 0) {
-      parts.push(`不在 20 键白名单内的字段: ${unknownHits.join(', ')}`);
+      parts.push(`不在 24 键白名单内的字段: ${unknownHits.join(', ')}`);
     }
     const err = new Error(parts.join('；'));
     err.statusCode = 400;
@@ -530,6 +558,10 @@ export function resolveRuntimeConfig(rawConfig, hotOverrides = {}) {
 
   const maxTtsCacheFiles = Math.floor(clampNum(merged.maxTtsCacheFiles ?? 80, 0, 5000, 80));
   const maxGeneratedImages = Math.floor(clampNum(merged.maxGeneratedImages ?? 100, 0, 5000, 100));
+  const maxPrivateTtsCacheFiles = Math.floor(clampNum(merged.maxPrivateTtsCacheFiles ?? 30, 5, 500, 30));
+  const maxGroupTtsCacheFiles = Math.floor(clampNum(merged.maxGroupTtsCacheFiles ?? 15, 5, 500, 15));
+  const maxPrivateGeneratedImages = Math.floor(clampNum(merged.maxPrivateGeneratedImages ?? 30, 5, 500, 30));
+  const maxGroupGeneratedImages = Math.floor(clampNum(merged.maxGroupGeneratedImages ?? 15, 5, 500, 15));
 
   const effectiveToolTimeoutMs =
     ttsBackend === 'fish'
@@ -576,6 +608,10 @@ export function resolveRuntimeConfig(rawConfig, hotOverrides = {}) {
     imageRateGroupMaxPerHour,
     maxTtsCacheFiles,
     maxGeneratedImages,
+    maxPrivateTtsCacheFiles,
+    maxGroupTtsCacheFiles,
+    maxPrivateGeneratedImages,
+    maxGroupGeneratedImages,
     effectiveToolTimeoutMs,
   };
 }
@@ -602,5 +638,9 @@ export function extractEffectiveWhitelisted(rt) {
     imageRateGroupMaxPerHour: rt.imageRateGroupMaxPerHour,
     maxTtsCacheFiles: rt.maxTtsCacheFiles,
     maxGeneratedImages: rt.maxGeneratedImages,
+    maxPrivateTtsCacheFiles: rt.maxPrivateTtsCacheFiles,
+    maxGroupTtsCacheFiles: rt.maxGroupTtsCacheFiles,
+    maxPrivateGeneratedImages: rt.maxPrivateGeneratedImages,
+    maxGroupGeneratedImages: rt.maxGroupGeneratedImages,
   };
 }

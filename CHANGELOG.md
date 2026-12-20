@@ -2,6 +2,33 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.2.0] - 2026-12-20
+
+围绕媒体缓存按会话目录隔离、`dsh-mneme` `<system-reminder>` 行级增量防抖与硬墙总览隔离，以及 `persona.prefix` 记忆/分条提示词优化完成本轮加固（对应 `dsh-mneme` Fork `0.18.1-qq.20261220.1`）。
+
+### 新增
+
+- **生图与语音缓存按会话分目录与独立配额（`yunxi-qq-media`）**
+  - `cache/generated/` 与 `cache/tts/` 升级为按会话隔离目录（`私聊_<uin>/`、`群_<gid>/`，无会话上下文回退 `_shared/`），文件名保留紧凑日期时间前缀并在目标会话目录内独立执行 LRU 裁剪，杜绝群聊生图/语音挤占私聊缓存。
+  - 四端白名单同步新增 4 项热配置（`20 → 24` 键，顺序严格一致）：`maxPrivateGeneratedImages`（默认 `30`）、`maxGroupGeneratedImages`（默认 `15`）、`maxPrivateTtsCacheFiles`（默认 `30`）、`maxGroupTtsCacheFiles`（默认 `15`），均钳制于 `5..500`；保留旧键作为 `_shared` 回退兼容。
+- **`<system-reminder>` 行级增量注入（`yunxi-qq-media`）**
+  - `reminder-debounce.js` 升级为精准行级增量注入（`parseMemoryBlock` 区分结构/装饰行与多行记忆条目，覆盖中英文相对时间格式）：全命中时逐字节回填 `lastEmittedText` 令宿主跳过新提醒；仅出现新增条目时只输出 `[记忆库增量补充]` 增量行，不再每轮整块复读已发过的 pinned 与老记忆，与 `injectRotationTurns = 3` 互补无冲突；满 25 轮、`compaction/end` 或 6 个记忆写工具触发全量刷新。
+- **`dsh-mneme` 硬墙模式 `autoDream` 分区隔离（Fork `0.18.1-qq.20261220.1`）**
+  - 当开启 `strictScope` 且配置 `scopeHardWallWorkspaces` 时，`src/dream.js` 按硬墙工作区分桶独立执行巩固、总览生成与叙述，各区专属总览均携带对应 `workspace_scope` 与 `workspace_scope_source = 'explicit'`，杜绝私聊与群聊记忆混写进全局总览或跨区合并/覆写。
+
+### 变更与优化
+
+- **提示词与记忆召回参数同步（`templates/profile/cordis.patch.yml.tmpl`）**：
+  - `dsh-mneme.injectRotationTurns` 默认值与面板对齐为 `3`；
+  - `persona.prefix` 第 8 条补全 `memory_save` / `memory_pin` 当轮强触发规则，并明确禁止模型手填 `workspace_scope` / `agent_scope`；
+  - `persona.prefix` 第 9 条强化私聊 `|||` 分条规则并补充简短示例，保持原有纯 `|||` 词法状态机不变。
+- **文档轻量化与闭环**：将 `docs/UPDATE-CHECKLIST.md` 重构为开放式收尾自检雷达 + 3 条不变底线，核销 `docs/PLANNED-CHANGES.md` 已完成项并在 `docs/KNOWN-ISSUES.md` 补充 `sleep` 全局 `pattern` 观察记录。
+
+### 修复
+
+- 修复 `yunxi-qq-media/src/index.js` 在 `system-prompt/assemble` 中先于 `await next()` 将 `memory` 改名为 `memory-debounced`、导致上游 `dsh-mneme` 向量预取重算可能无法匹配 `entry.name === 'memory'` 的时序隐患；同步补全 `MEMORY_MUTATING_TOOLS` 缺失的 `memory_save` 与 `memory_pin`。
+- 完成运行态旧日期缓存目录（`cache/generated/YYYY-MM-DD`、`cache/tts/YYYY-MM-DD`）清理，以及先热备后对运行态 `memory.db` 的精准数据整理（关闭跨群复读的 `profileFactsEnabled`、归档旧跨区全局总览、清理/归位根目录 `auto` 记忆与修复异常前缀自锁记录）。
+
 ## [1.1.0] - 2026-12-17
 
 围绕合并转发解析与省流看图、按会话分目录图片缓存与去重、以及 `|||` 词法状态机拟人分条完成一轮稳定性加固与回归测试补齐（对应提交 `134e086`）。

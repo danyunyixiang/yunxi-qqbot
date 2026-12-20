@@ -29,6 +29,7 @@ import {
   createReminderDebounceGate,
   extractMemoryFingerprints,
   normalizeMemoryText,
+  parseMemoryBlock,
 } from './reminder-debounce.js';
 import {
   buildAllowedStickerSources,
@@ -164,12 +165,14 @@ export const apply = (ctx, config = {}, deps = {}) => {
   const offAssemble =
     typeof ctx?.on === 'function'
       ? ctx.on('system-prompt/assemble', async (assembly, promptCtx, next) => {
+          const result = typeof next === 'function' ? await next() : assembly;
+          const target = result ?? assembly;
           try {
-            reminderGate.transformAssembly(assembly, promptCtx);
+            reminderGate.transformAssembly(target, promptCtx);
           } catch (err) {
             logger?.warn?.(`[yunxi-qq-media] reminder debounce error: ${err?.message ?? err}`);
           }
-          return typeof next === 'function' ? next() : assembly;
+          return target;
         })
       : null;
 
@@ -251,6 +254,7 @@ export {
   normalizeVoicePresets,
   normalizeWavLoudness,
   parseComfyImageRequest,
+  parseMemoryBlock,
   pickRecommendedSize,
   pruneCacheDir,
   readImageSize,

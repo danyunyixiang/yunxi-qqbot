@@ -42,7 +42,9 @@ $MediaAllowedKeys = @(
     'localTtsDefaultInstructions', 'localTtsTimeoutMs',
     'enableReminderDebounce', 'reminderRefreshTurns',
     'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
-    'maxTtsCacheFiles', 'maxGeneratedImages'
+    'maxTtsCacheFiles', 'maxGeneratedImages',
+    'maxPrivateTtsCacheFiles', 'maxGroupTtsCacheFiles',
+    'maxPrivateGeneratedImages', 'maxGroupGeneratedImages'
 )
 
 # Explicit forbidden fields guard: MUST NEVER enter overrides templates

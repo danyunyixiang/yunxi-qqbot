@@ -281,12 +281,16 @@ test('POST /overrides rejects forbidden keys, saves atomically, and explicitly c
     assert.equal(persisted.fishVoices[0].name, 'StarlightVoice');
     assert.equal('fishApiKey' in persisted, false);
 
-    // GET /overrides exposes exact 20-key whitelist & effective config
+    // GET /overrides exposes exact 24-key whitelist & effective config
     const getRes = await invokeRoute(webServer, '/api/yunxi-qq-media/overrides', { method: 'GET' });
     assert.equal(getRes.status, 200);
-    assert.equal(getRes.json.whitelist.length, 20);
+    assert.equal(getRes.json.whitelist.length, 24);
     assert.deepEqual(getRes.json.whitelist, [...MEDIA_OVERRIDE_WHITELIST]);
     assert.equal(getRes.json.effective.maxTtsCacheFiles, 42);
+    assert.equal(getRes.json.effective.maxPrivateTtsCacheFiles, 30);
+    assert.equal(getRes.json.effective.maxGroupTtsCacheFiles, 15);
+    assert.equal(getRes.json.effective.maxPrivateGeneratedImages, 30);
+    assert.equal(getRes.json.effective.maxGroupGeneratedImages, 15);
 
     ctx.dispose();
   } finally {
@@ -514,6 +518,199 @@ test('createReminderDebounceGate drops policy contexts, debounces relative ages,
   assert.equal(a3.contexts[0].text, '用户改喝美式（刚刚）');
 });
 
+test('createReminderDebounceGate line-level delta injection: rotation=3 silence, no pinned repeat, structural-only guard, 6 mutators, compaction, and multi-session isolation', () => {
+  const HEADER = '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：';
+  const GRAPH_HEADER = '[检索线索] 以下为实体图搜索的链路信息，仅供定位参考，非事实断言：';
+  const makeBlock = (lines) => [HEADER, ...lines].join('\n');
+
+  const gate = createReminderDebounceGate({
+    getEnabled: () => true,
+    getRefreshTurns: () => 25,
+  });
+
+  const privCtx = { sessionId: 'sess-private' };
+  const groupCtx = { sessionId: 'sess-group' };
+
+  const p1 = (age) => `- [preference] ${age} 称呼习惯（重要性 5）：叫我小云\n〔情绪记录·单次场合〕小云在「取名」这件事上开心。这是场合性的，不要当作一贯表现。`;
+  const p2 = (age) => `- [constraint] ${age} 回复约束（重要性 5）：不要长篇说教`;
+  const epi = (idx, age) => `- [history] ${age} 事件${idx}（重要性 3）：关于话题 ${idx} 的详细记录`;
+
+  // Turn 0: initial full emit (P1, P2, E1..E3)
+  const raw0 = makeBlock([p1('3 天前'), p2('2 天前'), '〔约束/偏好类另有 1 条未展示〕', epi(1, '1 小时前'), epi(2, '2 小时前'), epi(3, '3 小时前')]);
+  const r0 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
+  assert.equal(r0.contexts[0].name, 'memory-debounced');
+  assert.equal(r0.contexts[0].text, raw0);
+
+  // Turn 0 duplicate assembly (same turn refreshContext with updated relative age) -> byte-for-byte identical
+  const raw0b = makeBlock([p1('3 天前'), p2('2 天前'), '〔约束/偏好类另有 1 条未展示〕', epi(1, '2 小时前'), epi(2, '3 小时前'), epi(3, '4 小时前')]);
+  const r0b = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
+  assert.equal(r0b.contexts[0].text, raw0);
+
+  // Turn 1 (rotation=3 serves E4..E6 alongside seen P1/P2) -> delta ONLY contains E4..E6, NO P1/P2!
+  const raw1 = makeBlock([p1('4 天前'), p2('3 天前'), epi(4, '10 分钟前'), epi(5, '20 分钟前'), epi(6, '30 分钟前')]);
+  const r1 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw1 }] }, privCtx);
+  const t1 = r1.contexts[0].text;
+  assert.ok(t1.startsWith('[记忆库增量补充]\n'));
+  assert.ok(t1.includes('事件4') && t1.includes('事件5') && t1.includes('事件6'));
+  assert.equal(t1.includes('称呼习惯'), false, 'delta must NOT repeat already-seen pinned entry P1');
+  assert.equal(t1.includes('回复约束'), false, 'delta must NOT repeat already-seen pinned entry P2');
+
+  // Turn 2 (rotation=3 serves E7..E9) -> delta ONLY contains E7..E9
+  const raw2 = makeBlock([p1('4 天前'), p2('3 天前'), epi(7, '5 分钟前'), epi(8, '6 分钟前'), epi(9, '7 分钟前')]);
+  const r2 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw2 }] }, privCtx);
+  assert.ok(r2.contexts[0].text.startsWith('[记忆库增量补充]\n'));
+  assert.ok(r2.contexts[0].text.includes('事件7') && !r2.contexts[0].text.includes('事件4'));
+
+  // Turn 3 (rotation=3 serves E10..E12 + a new graph hint) -> delta contains E10..E12 + graph hint header & line
+  const raw3 = makeBlock([
+    p1('4 天前'),
+    p2('3 天前'),
+    epi(10, '1 分钟前'),
+    epi(11, '2 分钟前'),
+    epi(12, '3 分钟前'),
+    GRAPH_HEADER,
+    '- [线索/project] 5 天前 关联仓库（重要性 4）：yunxi-qqbot 主仓线索',
+  ]);
+  const r3 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw3 }] }, privCtx);
+  const t3 = r3.contexts[0].text;
+  assert.ok(t3.includes('事件10') && t3.includes(GRAPH_HEADER) && t3.includes('关联仓库'));
+  assert.equal(t3.includes('称呼习惯'), false);
+
+  // Turn 4 (5th turn: rotation wraps back to E1..E3 with changed relative ages!) -> 0 new entries -> returns Turn 3's delta verbatim!
+  const raw4 = makeBlock([p1('5 天前'), p2('4 天前'), epi(1, '5 小时前'), epi(2, '6 小时前'), epi(3, '7 小时前')]);
+  const r4 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
+  assert.equal(r4.contexts[0].text, t3, '5th turn wrap-around must return lastEmittedText byte-for-byte for host skip');
+
+  // Structural-only turn (header/footer/tags with 0 entries) -> must NOT falsely trigger or emit empty delta!
+  const structOnly = `<memories>\n${HEADER}\n〔约束/偏好类另有 0 条未展示〕\n</memories>`;
+  const rStruct = gate.transformAssembly({ contexts: [{ name: 'memory', text: structOnly }] }, privCtx);
+  assert.equal(rStruct.contexts[0].text, t3, 'structural-only turn must keep lastEmittedText');
+
+  // Empty text turn when state exists -> must NOT crash or emit empty diff
+  const rEmpty = gate.transformAssembly({ contexts: [{ name: 'memory', text: '   ' }] }, privCtx);
+  assert.equal(rEmpty.contexts[0].text, t3);
+
+  // Multi-session isolation: group session is completely independent and emits full block on its Turn 0
+  const groupRaw0 = makeBlock([p1('3 天前'), epi(1, '1 小时前')]);
+  const gr0 = gate.transformAssembly({ contexts: [{ name: 'memory', text: groupRaw0 }] }, groupCtx);
+  assert.equal(gr0.contexts[0].text, groupRaw0, 'group session must start fresh independently of private session');
+
+  // Verify 25-turn periodic full refresh (advance private session until refreshTurns=25)
+  let lastOut = t3;
+  // Currently turnsSinceEmit for privCtx is 2 (from r4 and rStruct; rEmpty preserved state).
+  // Run 22 more silent turns (turnsSinceEmit 3..24), still returning t3
+  for (let i = 0; i < 22; i += 1) {
+    const r = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
+    assert.equal(r.contexts[0].text, t3);
+    lastOut = r.contexts[0].text;
+  }
+  assert.equal(lastOut, t3);
+  // 25th silent turn -> full refresh!
+  const rRefresh = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
+  assert.equal(rRefresh.contexts[0].text, raw4, '25th turn must emit full rawText refresh');
+
+  // Verify compaction/end resets session for full refresh
+  gate.handleSessionEvent({ id: 'sess-private' }, { type: 'compaction/end' });
+  const rAfterCompact = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
+  assert.equal(rAfterCompact.contexts[0].text, raw0, 'compaction/end must trigger full refresh');
+
+  // Verify ALL 6 memory mutating tools trigger full refresh
+  const allMutators = [
+    'memory_save',
+    'memory_pin',
+    'memory_update',
+    'memory_delete',
+    'memory_archive',
+    'memory_forget',
+  ];
+  for (const toolName of allMutators) {
+    // Confirm silent before tool call
+    const silent = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
+    assert.equal(silent.contexts[0].text, raw0);
+
+    gate.handleSessionEvent({ id: 'sess-private' }, { type: 'tool/result', data: { toolName } });
+    const afterMut = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
+    assert.equal(afterMut.contexts[0].text, raw0b, `${toolName} must reset session and emit full refresh`);
+
+    // Re-baseline back to raw0 for next iteration
+    gate.resetSession('sess-private');
+    gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
+  }
+});
+
+test('system-prompt/assemble runs reminderGate AFTER await next() so upstream dsh-mneme still sees entry.name==="memory"', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yunxi-media-order-'));
+  try {
+    const ctx = new Context();
+    const tools = createMockTools();
+    ctx.provide('tools', tools);
+
+    // Capture listeners in registration order (simulating Cordis waterfall where yunxi-qq-media registers FIRST)
+    const assembleListeners = [];
+    const origOn = ctx.on.bind(ctx);
+    ctx.on = (event, listener, ...rest) => {
+      if (event === 'system-prompt/assemble') {
+        assembleListeners.push(listener);
+        return () => {
+          const idx = assembleListeners.indexOf(listener);
+          if (idx >= 0) assembleListeners.splice(idx, 1);
+        };
+      }
+      return origOn(event, listener, ...rest);
+    };
+
+    // 1. Mount yunxi-qq-media FIRST
+    apply(ctx, { runtimeRoot: dir, dshHome: join(dir, 'dsh') });
+    assert.equal(assembleListeners.length, 1);
+
+    // 2. Mount simulated dsh-mneme vector-prefetch recompute listener SECOND
+    let mnemeSawMemoryEntry = false;
+    const vectorRecomputedText =
+      '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：\n- [preference] 刚刚 向量预取命中（重要性 5）：喜欢喝手冲咖啡';
+    assembleListeners.push(async (assembly, _promptCtx, next) => {
+      await new Promise((r) => setTimeout(r, 10));
+      const idx = assembly.contexts.findIndex((e) => e?.name === 'memory');
+      if (idx >= 0) {
+        mnemeSawMemoryEntry = true;
+        assembly.contexts[idx] = { ...assembly.contexts[idx], text: vectorRecomputedText };
+      }
+      return next();
+    });
+
+    // Dispatch waterfall in registration order (yunxi-qq-media -> dsh-mneme -> terminal)
+    const runWaterfall = (assembly, promptCtx) => {
+      let cursor = 0;
+      const dispatch = () => {
+        if (cursor >= assembleListeners.length) return Promise.resolve(assembly);
+        const fn = assembleListeners[cursor++];
+        return Promise.resolve(fn(assembly, promptCtx, dispatch));
+      };
+      return dispatch();
+    };
+
+    const assembly = {
+      contexts: [
+        { name: 'sandbox:policy', text: 'drop' },
+        { name: 'memory', text: '[记忆库] 初始 BM25 文本\n- [history] 刚刚 旧文本（重要性 3）：placeholder' },
+      ],
+    };
+
+    const finalAssembly = await runWaterfall(assembly, { sessionId: 'order-sess' });
+    assert.equal(mnemeSawMemoryEntry, true, 'dsh-mneme listener MUST see entry.name==="memory" before debounce renames it');
+    assert.equal(finalAssembly.contexts.length, 1);
+    assert.equal(finalAssembly.contexts[0].name, 'memory-debounced');
+    assert.equal(
+      finalAssembly.contexts[0].text,
+      vectorRecomputedText,
+      'debounced output MUST reflect vector-recomputed text produced inside next()',
+    );
+
+    ctx.dispose();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('End-to-end execution of all 8 registered tools through plugin apply()', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'yunxi-media-e2e-'));
   try {
@@ -581,11 +778,22 @@ test('End-to-end execution of all 8 registered tools through plugin apply()', as
       },
     );
 
-    const ttsOut = await tools.registered.get('qq_tts_speak').execute({ text: '测试端到端语音' });
-    assert.match(ttsOut, /语音已就绪/);
+    const ttsTool = tools.registered.get('qq_tts_speak');
+    assert.match(ttsTool.description, /按会话归档/);
+    assert.doesNotMatch(ttsTool.description, /按日期归档/);
 
-    const comfyOut = await tools.registered.get('qq_fetch_comfy_image').execute({ filename: 'out_001.png' });
+    const comfyTool = tools.registered.get('qq_fetch_comfy_image');
+    assert.match(comfyTool.description, /按会话归档/);
+    assert.doesNotMatch(comfyTool.description, /按日期归档/);
+
+    const privExec = { agent: { cwd: join(dir, 'workspace', '私聊_10001') } };
+    const ttsOut = await ttsTool.execute({ text: '测试端到端语音' }, privExec);
+    assert.match(ttsOut, /语音已就绪/);
+    assert.ok(ttsOut.includes('私聊_10001'), 'qq_tts_speak must archive into session peer dir');
+
+    const comfyOut = await comfyTool.execute({ filename: 'out_001.png' }, privExec);
     assert.match(comfyOut, /图片已就绪/);
+    assert.ok(comfyOut.includes('私聊_10001'), 'qq_fetch_comfy_image must archive into session peer dir');
 
     const saveOut = await tools.registered
       .get('qq_save_sticker')

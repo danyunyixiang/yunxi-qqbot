@@ -4,12 +4,16 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { MEDIA_OVERRIDE_WHITELIST } from '../src/config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = resolve(__dirname, '..');
+const REPO_ROOT = resolve(PLUGIN_DIR, '..', '..');
 const CLIENT_PATH = join(PLUGIN_DIR, 'client.js');
 const PKG_PATH = join(PLUGIN_DIR, 'package.json');
 const PATCH_PATH = join(PLUGIN_DIR, 'cordis.patch.yml');
+const CAPTURE_PS1_PATH = join(REPO_ROOT, 'scripts', 'capture.ps1');
+const PRIVATE_OVERRIDES_TMPL_PATH = resolve(REPO_ROOT, '..', 'yunxi-qqbot-private', 'overrides', 'qq-media.overrides.json.tmpl');
 
 const EXPECTED_ID = 'yunxi-qq-media';
 
@@ -379,6 +383,10 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
           imageRateGroupMaxPerHour: 10,
           maxTtsCacheFiles: 80,
           maxGeneratedImages: 100,
+          maxPrivateTtsCacheFiles: 30,
+          maxGroupTtsCacheFiles: 15,
+          maxPrivateGeneratedImages: 30,
+          maxGroupGeneratedImages: 15,
         },
         readonlyInfo: {
           comfyBaseUrl: 'http://127.0.0.1:8188',
@@ -601,5 +609,32 @@ test('yunxi-qq-media/client.js enforces zero hardcoding, zero plaintext fishApiK
         );
       }
     }
+  }
+});
+
+test('4-way 24-key media override whitelist stays strictly synchronized across config.js, client.js, capture.ps1, and private template', () => {
+  const configKeys = [...MEDIA_OVERRIDE_WHITELIST];
+  assert.equal(configKeys.length, 24, `expected 24 media override keys, got ${configKeys.length}`);
+
+  const clientSrc = readFileSync(CLIENT_PATH, 'utf8');
+  const clientMatch = /const\s+MEDIA_ALLOWED_KEYS\s*=\s*\[([\s\S]*?)\];/.exec(clientSrc);
+  assert.ok(clientMatch, 'MEDIA_ALLOWED_KEYS array must exist in client.js');
+  const clientKeys = [...clientMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(clientKeys, configKeys, 'client.js MEDIA_ALLOWED_KEYS must match config.js exact order');
+
+  const captureSrc = readFileSync(CAPTURE_PS1_PATH, 'utf8');
+  const captureMatch = /\$MediaAllowedKeys\s*=\s*@\(([\s\S]*?)\)/.exec(captureSrc);
+  assert.ok(captureMatch, '$MediaAllowedKeys array must exist in scripts/capture.ps1');
+  const captureKeys = [...captureMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(captureKeys, configKeys, 'scripts/capture.ps1 $MediaAllowedKeys must match config.js exact order');
+
+  if (existsSync(PRIVATE_OVERRIDES_TMPL_PATH)) {
+    const tmplObj = JSON.parse(readFileSync(PRIVATE_OVERRIDES_TMPL_PATH, 'utf8'));
+    const tmplKeys = Object.keys(tmplObj);
+    assert.deepEqual(
+      tmplKeys,
+      configKeys,
+      'yunxi-qqbot-private/overrides/qq-media.overrides.json.tmpl keys must match config.js exact order',
+    );
   }
 });

@@ -59,6 +59,10 @@ test('Config schema contains ZERO plaintext fishApiKey field and zero personal d
   assert.deepEqual(defaults.fishVoices, []);
   assert.equal(defaults.fishDefaultVoiceId, '');
   assert.equal(defaults.runtimeRoot, '');
+  assert.equal(defaults.maxPrivateTtsCacheFiles, 30);
+  assert.equal(defaults.maxGroupTtsCacheFiles, 15);
+  assert.equal(defaults.maxPrivateGeneratedImages, 30);
+  assert.equal(defaults.maxGroupGeneratedImages, 15);
 });
 
 test('normalizeWavLoudness amplifies quiet WAV toward target dBFS and repairs streaming headers', () => {
@@ -262,9 +266,63 @@ test('executeTtsSpeak local Qwen3-TTS backend saves audio and prunes cache to ma
       await new Promise((r) => setTimeout(r, 15));
     }
 
-    const dayDir = join(dir, 'cache', 'tts', '2026-12-16');
-    const remaining = await readdir(dayDir);
-    assert.equal(remaining.length, 2, `expected cache pruned to 2 files, got ${remaining.length}`);
+    const sharedDir = join(dir, 'cache', 'tts', '_shared');
+    const remaining = await readdir(sharedDir);
+    assert.equal(remaining.length, 2, `expected _shared cache pruned to 2 files, got ${remaining.length}`);
+    for (const name of remaining) {
+      assert.match(name, /^20261216-10000\d-/, `expected compact YYYYMMDD-HHmmss prefix, got ${name}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('executeTtsSpeak isolates private and group sessions into independent subdirs with separate LRU caps', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yunxi-media-tts-peer-'));
+  try {
+    const rt = resolveRuntimeConfig({
+      runtimeRoot: dir,
+      ttsOutputDir: join(dir, 'cache', 'tts'),
+      ttsBackend: 'local',
+      localTtsBaseUrl: 'http://127.0.0.1:7860',
+      maxPrivateTtsCacheFiles: 6,
+      maxGroupTtsCacheFiles: 5,
+      maxTtsCacheFiles: 2,
+    });
+
+    const wav = makePcmWav({ amplitude: 0.1 });
+    const fakeFetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => wav });
+    const ctx = new Context();
+
+    const privExec = { agent: { cwd: join(dir, 'workspace', '私聊_10001') } };
+    const groupQq = { getActiveTurnContext: () => ({ scope: 'group', peerId: '20001' }) };
+
+    // Write 6 files to private chat (at limit 6)
+    for (let i = 0; i < 6; i += 1) {
+      await executeTtsSpeak(
+        ctx,
+        rt,
+        { text: `私聊语音${i}` },
+        { fetchFn: fakeFetch, now: new Date(2026, 11, 20, 9, 0, i), exec: privExec },
+      );
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    // Write 7 files to group chat (exceeds group limit 5 -> prunes only group dir to 5)
+    for (let i = 0; i < 7; i += 1) {
+      await executeTtsSpeak(
+        ctx,
+        rt,
+        { text: `群聊语音${i}` },
+        { fetchFn: fakeFetch, now: new Date(2026, 11, 20, 9, 1, i), yunxiQq: groupQq },
+      );
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    const privFiles = await readdir(join(dir, 'cache', 'tts', '私聊_10001'));
+    const groupFiles = await readdir(join(dir, 'cache', 'tts', '群_20001'));
+    assert.equal(privFiles.length, 6, 'private TTS cache must keep all 6 files untouched by group activity');
+    assert.equal(groupFiles.length, 5, 'group TTS cache must prune independently to maxGroupTtsCacheFiles=5');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -344,8 +402,61 @@ test('qq_fetch_comfy_image enforces loopback SSRF + path traversal checks and pr
 
     const st = await stat(lastPath);
     assert.ok(st.size >= PNG_BYTES.length);
-    const remaining = await readdir(join(dir, 'cache', 'generated', '2026-12-16'));
-    assert.equal(remaining.length, 2, 'generated cache must prune to maxGeneratedImages=2');
+    const remaining = await readdir(join(dir, 'cache', 'generated', '_shared'));
+    assert.equal(remaining.length, 2, 'generated _shared cache must prune to maxGeneratedImages=2');
+    for (const name of remaining) {
+      assert.match(name, /^20261216-12000\d-/, `expected compact YYYYMMDD-HHmmss prefix, got ${name}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('qq_fetch_comfy_image isolates private and group generated caches with independent LRU limits', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'yunxi-media-comfy-peer-'));
+  try {
+    const rt = resolveRuntimeConfig({
+      runtimeRoot: dir,
+      generatedImageDir: join(dir, 'cache', 'generated'),
+      comfyBaseUrl: 'http://127.0.0.1:8188',
+      maxPrivateGeneratedImages: 6,
+      maxGroupGeneratedImages: 5,
+      maxGeneratedImages: 2,
+    });
+
+    const fakeFetch = async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => PNG_BYTES,
+    });
+
+    const privExec = { agent: { cwd: join(dir, 'workspace', '私聊_10001') } };
+    const groupQq = { getActiveTurnContext: () => ({ scope: 'group', peerId: '20001' }) };
+
+    for (let i = 0; i < 6; i += 1) {
+      const res = await fetchComfyImage(
+        rt,
+        { filename: `priv_${i}.png`, label: `私图${i}` },
+        { fetchFn: fakeFetch, now: new Date(2026, 11, 20, 10, 0, i), exec: privExec },
+      );
+      assert.ok(res.outPath.includes('私聊_10001'));
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    for (let i = 0; i < 7; i += 1) {
+      const res = await fetchComfyImage(
+        rt,
+        { filename: `grp_${i}.png`, label: `群图${i}` },
+        { fetchFn: fakeFetch, now: new Date(2026, 11, 20, 10, 1, i), yunxiQq: groupQq },
+      );
+      assert.ok(res.outPath.includes('群_20001'));
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    const privFiles = await readdir(join(dir, 'cache', 'generated', '私聊_10001'));
+    const groupFiles = await readdir(join(dir, 'cache', 'generated', '群_20001'));
+    assert.equal(privFiles.length, 6, 'private generated images must not be evicted by group images');
+    assert.equal(groupFiles.length, 5, 'group generated images must prune independently to maxGroupGeneratedImages=5');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

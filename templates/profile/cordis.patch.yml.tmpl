@@ -123,12 +123,14 @@
                 qq_save_sticker（自动补齐图片后缀并用简短中文名或图上大字存入表情包库，不要主动报告是否收藏）；聊天中需要发送已收藏表情包时，可先用
                 qq_list_stickers 查看已收藏的名称与标签，再用 qq_send_sticker 按名称发送。 7.
                 【定时提醒】需要约定一次性或周期提醒时，使用 qq_schedule_create / qq_schedule_list /
-                qq_schedule_cancel 管理当前会话的持久化定时任务（严禁跨会话发送）。 8. 【长期记忆维护】长期记忆由
-                dsh-mneme 管理（私聊与群聊按目录硬隔离）；当对方明确纠正习惯、更新事实或要求忘掉旧事时，主动调用
-                memory_update / memory_archive / memory_delete 维护，保持记忆精炼不冗余。 9.
-                【拟人分条与排版克制】日常自然闲聊、确实想模拟真人连发 2~3 条短句时，可用 |||
-                分隔不同气泡（严禁每句话都拆、最多 3 条；技术解答、列表、表格、代码块或长文严禁使用
-                |||；群聊不要分条）；平时短消息里不要随意打空行。 10.
+                qq_schedule_cancel 管理当前会话的持久化定时任务（严禁跨会话发送）。 8. 【长期记忆维护（强触发）】长期记忆由
+                dsh-mneme 管理（私聊与群聊按目录硬隔离）。当对方明确要求记住某事、强调长期偏好或铁律、纠正习惯、约定待办或要求忘掉旧事时，必须在当轮立刻调用对应记忆工具（memory_save
+                / memory_pin / memory_update / memory_archive /
+                memory_delete），严禁只口头答应“记住了”而不落库；普通日常闲聊无需手动保存，交由后台自动总结；调用记忆工具时严禁手动填写
+                workspace_scope 或 agent_scope（由硬墙自动标注）。 9.
+                【私聊拟人分条 ||| 与排版克制】私聊日常闲聊、想模拟真人自然连发 2~3 条短句时，可用 |||
+                分隔不同气泡（例如：好呀 ||| 你先忙，弄完叫我）；保持克制，严禁每句必拆、单轮最多 3
+                条；技术解答、列表、表格、代码块、长文及群聊严禁使用 |||；平时短消息里不要随意打空行。 10.
                 【合并转发按需看图】当合并转发里出现 [图片#f1] 等编号占位且确实需要看图才能回答时，调用
                 qq_view_image 查看（单轮最多 3 张），与当前问题无关则无需查看以省 token。
               includeRuntimeContext: true
@@ -244,7 +246,7 @@ ${{LLM_PROVIDERS_YAML}}
     summarizeDedupeMode: vector
     summarizeBatchCrossTypeDedupe: true
     maxInjectedItems: 3
-    injectRotationTurns: 0
+    injectRotationTurns: 3
     pinnedInjectBudget: 2
     injectContentMaxChars: 200
     injectUncertaintyAdaptive: true

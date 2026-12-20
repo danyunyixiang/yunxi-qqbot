@@ -27,6 +27,8 @@ window.__ModuleLoader__.load({
       'enableReminderDebounce', 'reminderRefreshTurns',
       'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
       'maxTtsCacheFiles', 'maxGeneratedImages',
+      'maxPrivateTtsCacheFiles', 'maxGroupTtsCacheFiles',
+      'maxPrivateGeneratedImages', 'maxGroupGeneratedImages',
     ];
     const ALLOWED_KEY_SET = new Set(MEDIA_ALLOWED_KEYS);
     const ENV_NAME_RE = /^FISH_[A-Z0-9_]+$/;
@@ -306,6 +308,10 @@ window.__ModuleLoader__.load({
           'imageRateGroupMaxPerHour',
           'maxTtsCacheFiles',
           'maxGeneratedImages',
+          'maxPrivateTtsCacheFiles',
+          'maxGroupTtsCacheFiles',
+          'maxPrivateGeneratedImages',
+          'maxGroupGeneratedImages',
         ]);
 
         for (let i = 0; i < dirtyScalarKeys.length; i += 1) {
@@ -864,7 +870,49 @@ window.__ModuleLoader__.load({
               }))),
           h('div', { className: 'yqm-grid2' },
             h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '语音缓存最大文件数 (maxTtsCacheFiles)'),
+              h('span', { className: 'yqm-label' }, '私聊语音缓存上限 (maxPrivateTtsCacheFiles)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxPrivateTtsCacheFiles', 30)),
+                onChange: (e) => setVal('maxPrivateTtsCacheFiles', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群聊语音缓存上限 (maxGroupTtsCacheFiles)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxGroupTtsCacheFiles', 15)),
+                onChange: (e) => setVal('maxGroupTtsCacheFiles', e.target.value),
+              }))),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '私聊生图归档上限 (maxPrivateGeneratedImages)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxPrivateGeneratedImages', 30)),
+                onChange: (e) => setVal('maxPrivateGeneratedImages', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群聊生图归档上限 (maxGroupGeneratedImages)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxGroupGeneratedImages', 15)),
+                onChange: (e) => setVal('maxGroupGeneratedImages', e.target.value),
+              }))),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '语音 _shared 兜底上限 (maxTtsCacheFiles)'),
               h('input', {
                 className: 'yqm-input',
                 type: 'number',
@@ -874,7 +922,7 @@ window.__ModuleLoader__.load({
                 onChange: (e) => setVal('maxTtsCacheFiles', e.target.value),
               })),
             h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '生图归档最大文件数 (maxGeneratedImages)'),
+              h('span', { className: 'yqm-label' }, '生图 _shared 兜底上限 (maxGeneratedImages)'),
               h('input', {
                 className: 'yqm-input',
                 type: 'number',
