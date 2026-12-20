@@ -1,7 +1,7 @@
 # 待实施变更计划（Planned Changes）
 
 > 本文档记录**已拍板但尚未施工**的下一阶段改动规格。顶部供人类 30 秒速览，下半部供 AI 新会话直接按规格施工与验收。  
-> **生命周期闭环**：每项施工验收完成后，按 [`docs/UPDATE-CHECKLIST.md`](./UPDATE-CHECKLIST.md) 从本页核销并迁入 [`CHANGELOG.md`](../CHANGELOG.md)。  
+> **生命周期闭环**：每项施工验收完成后，过一遍 [`docs/UPDATE-CHECKLIST.md`](./UPDATE-CHECKLIST.md)，按需从本页核销并迁入 [`CHANGELOG.md`](../CHANGELOG.md)。  
 > **脱敏约定**：主仓文档严禁写入真实 QQ 号、群号、本机绝对路径或私密记忆原文；涉及运行态数据清理/修复的条目一律写成可执行的通用匹配规则。
 
 ---
@@ -120,4 +120,4 @@
   1. `media-template-dev`：负责 `yunxi-qqbot` 主仓（P1 + P2 防抖增量/时序 + P4/P5 模板提示词 + `capture.ps1` + 私有仓 `qq-media.overrides.json.tmpl` + 清空旧日期缓存目录）。
   2. `mneme-dev`：负责 `dsh-mneme` Fork（P2 `strictScope` 前置过滤 + P3 `dream.js` 分区隔离 + 单测打 `.tgz` + 更新私有仓 `tarballPath`）与运行态 `memory.db` 精准整理（P2/P3/P4）。
   3. `verifier`：重点对抗审查 **P2 行级增量防抖状态机与 `await next()` 时序**、**P3 跨区隔离零泄露**、全量双仓单测与 `doctor.ps1`。
-- **完工后**：严格按 [`docs/UPDATE-CHECKLIST.md`](./UPDATE-CHECKLIST.md) 核销本页、更新 `CHANGELOG.md` 并提交推送。
+- **完工后**：过一遍 [`docs/UPDATE-CHECKLIST.md`](./UPDATE-CHECKLIST.md)，按本轮实际改动完成验证、文档核销与收尾确认。

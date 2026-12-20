@@ -92,7 +92,7 @@ yunxi-qqbot/
 │   ├── stop-qq-bot.ps1         # 精确停止当前 Profile（不伤其他 Profile）
 │   └── restart-dsh-only.ps1    # 不断 QQ 仅重启 DSH 宿主
 ├── docs/
-│   ├── UPDATE-CHECKLIST.md     # 每次更新完成后标准作业清单（含 AI DoD）
+│   ├── UPDATE-CHECKLIST.md     # AI 施工收尾提醒（自检维度与不变底线）
 │   ├── PLANNED-CHANGES.md      # 待实施变更计划与规格书（脱敏）
 │   └── KNOWN-ISSUES.md         # 已知上游限制与待跟进问题记录
 ├── .githooks/pre-commit        # 可移植提交前隐私拦截钩子
@@ -236,7 +236,7 @@ pwsh -File scripts/doctor.ps1
 - [`plugins/yunxi-qq-core/README.md`](./plugins/yunxi-qq-core/README.md) — QQ 通道、定时引擎、斜杠命令与设置页控制台详细文档
 - [`plugins/yunxi-qq-media/README.md`](./plugins/yunxi-qq-media/README.md) — TTS、表情包闭环、生图打标、凭据安全与控制台详细文档
 - [`assets/dsh-comfyui/MODEL_MANIFEST.md`](./assets/dsh-comfyui/MODEL_MANIFEST.md) — ComfyUI 3 套受管工作流所需模型权重与自定义节点清单
-- [`docs/UPDATE-CHECKLIST.md`](./docs/UPDATE-CHECKLIST.md) — 每次更新完成后的速查表、命令块、核销闭环与 AI 收尾硬性标准
+- [`docs/UPDATE-CHECKLIST.md`](./docs/UPDATE-CHECKLIST.md) — AI 施工收尾提醒（开放式自检维度与不变的安全/权限底线）
 - [`docs/PLANNED-CHANGES.md`](./docs/PLANNED-CHANGES.md) — 待实施变更计划与规格书（脱敏，完工后核销入 `CHANGELOG.md`）
 - [`docs/KNOWN-ISSUES.md`](./docs/KNOWN-ISSUES.md) — 已知上游限制与待跟进问题记录
 - [`CHANGELOG.md`](./CHANGELOG.md) — 版本变更记录
