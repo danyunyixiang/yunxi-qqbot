@@ -6,7 +6,7 @@ import z from '@deepseek-ai/schemastery';
 import { writeJsonAtomic } from './atomic-fs.js';
 
 /**
- * Exact 24-key hot override whitelist matching scripts/capture.ps1 ($MediaAllowedKeys).
+ * Exact 25-key hot override whitelist matching scripts/capture.ps1 ($MediaAllowedKeys).
  */
 export const MEDIA_OVERRIDE_WHITELIST = Object.freeze([
   'ttsBackend',
@@ -23,6 +23,7 @@ export const MEDIA_OVERRIDE_WHITELIST = Object.freeze([
   'localTtsDefaultInstructions',
   'localTtsTimeoutMs',
   'enableReminderDebounce',
+  'reminderCooldownTurns',
   'reminderRefreshTurns',
   'imageRatePrivateUnlimited',
   'imageRateGroupGapSec',
@@ -97,7 +98,7 @@ export const Config = z.object({
   localTtsBaseUrl: z.string().default('http://127.0.0.1:7860').description('本机 Qwen3-TTS API 地址（仅允许回环）'),
   localTtsModel: z.string().default('Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign').description('本机 Qwen3-TTS 模型名'),
 
-  // Hot-tunable parameters (24-key whitelist persisted in state/qq-media.overrides.json)
+  // Hot-tunable parameters (25-key whitelist persisted in state/qq-media.overrides.json)
   ttsBackend: z
     .union([
       z.const('fish').description('Fish Audio 云端 API'),
@@ -137,6 +138,7 @@ export const Config = z.object({
     .description('本机 Qwen3-TTS 默认声音风格描述'),
   localTtsTimeoutMs: z.number().min(10000).max(600000).default(300000).description('本机 Qwen3-TTS 超时（ms）'),
   enableReminderDebounce: z.boolean().default(true).description('启用 <system-reminder> 记忆防抖'),
+  reminderCooldownTurns: z.natural().min(0).max(20).default(3).description('动态记忆刷新冷却轮数（0=每轮有变化即刷新）'),
   reminderRefreshTurns: z.natural().min(1).max(200).default(25).description('记忆防抖强制刷新轮数'),
   imageRatePrivateUnlimited: z.boolean().default(true).description('私聊发图是否不限速'),
   imageRateGroupGapSec: z.number().min(0).max(3600).default(30).description('群聊发图最小间隔秒数'),
@@ -297,6 +299,11 @@ function coerceOverrideField(key, rawValue) {
       if (!Number.isFinite(n)) throw new Error('localTtsTimeoutMs 必须为数字');
       return Math.round(clampNum(n, 10000, 600000, 300000));
     }
+    case 'reminderCooldownTurns': {
+      const n = Number(rawValue);
+      if (!Number.isFinite(n)) throw new Error('reminderCooldownTurns 必须为数字');
+      return Math.floor(clampNum(n, 0, 20, 3));
+    }
     case 'reminderRefreshTurns': {
       const n = Number(rawValue);
       if (!Number.isFinite(n)) throw new Error('reminderRefreshTurns 必须为数字');
@@ -348,7 +355,7 @@ function coerceOverrideField(key, rawValue) {
 }
 
 /**
- * Filter loaded disk overrides strictly to the 24-key whitelist, dropping any forbidden/unknown key.
+ * Filter loaded disk overrides strictly to the 25-key whitelist, dropping any forbidden/unknown key.
  */
 export function filterStoredOverrides(rawObj) {
   const clean = {};
@@ -395,7 +402,7 @@ export function validateOverridePatch(patch, existingOverrides = {}) {
       parts.push(`禁止写入受保护字段: ${forbiddenHits.join(', ')}`);
     }
     if (unknownHits.length > 0) {
-      parts.push(`不在 24 键白名单内的字段: ${unknownHits.join(', ')}`);
+      parts.push(`不在 25 键白名单内的字段: ${unknownHits.join(', ')}`);
     }
     const err = new Error(parts.join('；'));
     err.statusCode = 400;
@@ -550,6 +557,7 @@ export function resolveRuntimeConfig(rawConfig, hotOverrides = {}) {
   const localTtsTimeoutMs = Math.round(clampNum(merged.localTtsTimeoutMs ?? 300000, 10000, 600000, 300000));
 
   const enableReminderDebounce = merged.enableReminderDebounce !== false;
+  const reminderCooldownTurns = Math.floor(clampNum(merged.reminderCooldownTurns ?? 3, 0, 20, 3));
   const reminderRefreshTurns = Math.floor(clampNum(merged.reminderRefreshTurns ?? 25, 1, 200, 25));
 
   const imageRatePrivateUnlimited = merged.imageRatePrivateUnlimited !== false;
@@ -602,6 +610,7 @@ export function resolveRuntimeConfig(rawConfig, hotOverrides = {}) {
     localTtsDefaultInstructions,
     localTtsTimeoutMs,
     enableReminderDebounce,
+    reminderCooldownTurns,
     reminderRefreshTurns,
     imageRatePrivateUnlimited,
     imageRateGroupGapSec,
@@ -632,6 +641,7 @@ export function extractEffectiveWhitelisted(rt) {
     localTtsDefaultInstructions: rt.localTtsDefaultInstructions,
     localTtsTimeoutMs: rt.localTtsTimeoutMs,
     enableReminderDebounce: rt.enableReminderDebounce,
+    reminderCooldownTurns: rt.reminderCooldownTurns,
     reminderRefreshTurns: rt.reminderRefreshTurns,
     imageRatePrivateUnlimited: rt.imageRatePrivateUnlimited,
     imageRateGroupGapSec: rt.imageRateGroupGapSec,

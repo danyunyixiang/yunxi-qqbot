@@ -26,11 +26,3 @@
 1. 升级 NapCat 至最新版本（高于 `4.18.42`）并复测私聊合并转发 `get_forward_msg` 返回体；
 2. 必要时开启一次 `debug` 抓包，对比数字 `msgId` 路径（`getMsgHistory` → `getMultiMsg`）与 `res_id` 路径（`FetchForwardMsg`）的原始返回差异，确认缺失发生在 NTQQ `getMultiMsg` 还是 `parseMessageV2`；
 3. 若确认为 NTQQ 内核长期限制，可考虑在插件侧针对私聊单边合并转发补充轻提示，引导 AI 结合本地 `聊天记录` 核对自身发言。
-
----
-
-## 2. `dsh-mneme` 历史 `sleep` 模式提炼条目为 `workspace_scope IS NULL`（待观察）
-
-- **状态**：已记录观察，暂不越权修改，视后续实机使用表现决定是否收紧。
-- **现象与影响**：`v1.2.0` 已在 `dsh-mneme` `dream.js` 中对硬墙工作区实施分桶隔离，使私聊与群聊活跃记忆互不混写、各自生成专属 `explicit` 总览；但 `sleep` 模式历史提炼出的全局 `type = 'pattern'` 条目仍带有 `workspace_scope IS NULL`，在 `autoDream` 运行时会落入独立的 `__global__` 桶（不会混入任何私聊或群聊硬墙条目，但可能单独生成一条仅涵盖全局 `pattern` 的摘要）。
-- **后续方向**：若后续不希望全局 `pattern` 或其摘要占用私聊/群聊注入名额，可按需为 `sleep` 模式提炼补齐硬墙分桶归属，或将历史全局 `pattern` 按归属迁移/归档。

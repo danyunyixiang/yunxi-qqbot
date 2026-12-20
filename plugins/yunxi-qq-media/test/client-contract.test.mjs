@@ -13,6 +13,7 @@ const CLIENT_PATH = join(PLUGIN_DIR, 'client.js');
 const PKG_PATH = join(PLUGIN_DIR, 'package.json');
 const PATCH_PATH = join(PLUGIN_DIR, 'cordis.patch.yml');
 const CAPTURE_PS1_PATH = join(REPO_ROOT, 'scripts', 'capture.ps1');
+const PROFILE_PATCH_TMPL_PATH = join(REPO_ROOT, 'templates', 'profile', 'cordis.patch.yml.tmpl');
 const PRIVATE_OVERRIDES_TMPL_PATH = resolve(REPO_ROOT, '..', 'yunxi-qqbot-private', 'overrides', 'qq-media.overrides.json.tmpl');
 
 const EXPECTED_ID = 'yunxi-qq-media';
@@ -377,6 +378,7 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
           localTtsDefaultInstructions: '温柔自然',
           localTtsTimeoutMs: 300000,
           enableReminderDebounce: true,
+          reminderCooldownTurns: 3,
           reminderRefreshTurns: 25,
           imageRatePrivateUnlimited: true,
           imageRateGroupGapSec: 30,
@@ -523,7 +525,14 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   assert.ok(credClearCall);
   assert.deepEqual(credClearCall.body, { envName: 'FISH_AUDIO_API_KEY', clear: true });
 
-  // 3) Add voice + save overrides triggers reregisterTools confirmation and sends ZERO fishApiKey
+  // 3) Add voice + update reminderCooldownTurns + save overrides triggers reregisterTools confirmation and sends ZERO fishApiKey
+  tree = app.render();
+  const cooldownLabel = findNodes(tree, (n) => n.type === 'label' && collectText(n).includes('reminderCooldownTurns'))[0];
+  assert.ok(cooldownLabel, 'client.js must render reminderCooldownTurns control');
+  const cooldownInput = findNodes(cooldownLabel, (n) => n.type === 'input' && n.props.type === 'number')[0];
+  assert.ok(cooldownInput);
+  assert.equal(cooldownInput.props.value, '3');
+  cooldownInput.props.onChange({ target: { value: '0' } });
   tree = app.render();
   const addVoiceBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新增音色'))[0];
   assert.ok(addVoiceBtn);
@@ -545,6 +554,7 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   const ovSaveCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-media/overrides');
   assert.ok(ovSaveCall);
   assert.equal(Object.prototype.hasOwnProperty.call(ovSaveCall.body, 'fishApiKey'), false);
+  assert.equal(ovSaveCall.body.reminderCooldownTurns, 0);
   assert.equal(ovSaveCall.body.fishVoices.length, 2);
   assert.equal(ovSaveCall.body.fishVoices[1].referenceId, 'voice-ref-demo-2');
   assert.match(collectText(tree), /reregisterTools/);
@@ -612,9 +622,10 @@ test('yunxi-qq-media/client.js enforces zero hardcoding, zero plaintext fishApiK
   }
 });
 
-test('4-way 24-key media override whitelist stays strictly synchronized across config.js, client.js, capture.ps1, and private template', () => {
+test('4-way 25-key media override whitelist stays strictly synchronized across config.js, client.js, capture.ps1, and private template', () => {
   const configKeys = [...MEDIA_OVERRIDE_WHITELIST];
-  assert.equal(configKeys.length, 24, `expected 24 media override keys, got ${configKeys.length}`);
+  assert.equal(configKeys.length, 25, `expected 25 media override keys, got ${configKeys.length}`);
+  assert.ok(configKeys.includes('reminderCooldownTurns'));
 
   const clientSrc = readFileSync(CLIENT_PATH, 'utf8');
   const clientMatch = /const\s+MEDIA_ALLOWED_KEYS\s*=\s*\[([\s\S]*?)\];/.exec(clientSrc);
@@ -635,6 +646,16 @@ test('4-way 24-key media override whitelist stays strictly synchronized across c
       tmplKeys,
       configKeys,
       'yunxi-qqbot-private/overrides/qq-media.overrides.json.tmpl keys must match config.js exact order',
+    );
+    assert.equal(tmplObj.reminderCooldownTurns, 3);
+  }
+
+  if (existsSync(PROFILE_PATCH_TMPL_PATH)) {
+    const profilePatchSrc = readFileSync(PROFILE_PATCH_TMPL_PATH, 'utf8');
+    assert.match(
+      profilePatchSrc,
+      /pinnedInjectBudget:\s*2[\r\n]+\s+pinnedInSystemSection:\s*true\b/,
+      'templates/profile/cordis.patch.yml.tmpl must enable pinnedInSystemSection: true in dsh-mneme config',
     );
   }
 });

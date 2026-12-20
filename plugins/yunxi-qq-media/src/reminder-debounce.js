@@ -11,8 +11,6 @@ const MEMORY_MUTATING_TOOLS = new Set([
 const RELATIVE_AGE_RE =
   /(?:刚刚|\d+\s*(?:秒钟?|分钟|小时|天|周|个月|年)前|\bjust\s+now\b|\b\d+\s*(?:sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?|h|days?|d|weeks?|w|months?|mo|years?|yrs?|y)\s+ago\b)/gi;
 
-const DELTA_HEADER = '[记忆库增量补充]';
-
 // Real dsh-mneme entries start at column 0 with `- [type] ...` or `- [线索/type] ...` / `- [hint/type] ...`.
 // Require at least 2 chars inside brackets so Markdown checkboxes (`- [ ]`, `- [x]`) are never mistaken for entries.
 const TYPED_ENTRY_START_RE = /^-\s+\[[^\]]{2,}\]/;
@@ -32,7 +30,6 @@ const STRUCTURAL_LINE_PATTERNS = [
   /^\[Short-term context\]/i,
   /^\[仓库地志\]/,
   /^\[Repo atlas\]/i,
-  /^\[记忆库增量补充\]/,
   /^〔约束\/偏好类另有\s*\d+\s*条未展示〕$/,
   /^\[\d+\s+more constraint\/preference entries not shown\]$/i,
   /^<\/?[a-z][a-z0-9_-]*(?:\s[^>]*)?>$/i,
@@ -44,6 +41,15 @@ const STRUCTURAL_LINE_PATTERNS = [
 function isStructuralLine(trimmedLine) {
   if (!trimmedLine) return true;
   return STRUCTURAL_LINE_PATTERNS.some((re) => re.test(trimmedLine));
+}
+
+function setsEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
 }
 
 export function normalizeMemoryText(text) {
@@ -150,26 +156,13 @@ export function parseMemoryBlock(rawText) {
   return { kind: 'entries', entries };
 }
 
-function buildDeltaText(newEntries) {
-  const lines = [DELTA_HEADER];
-  let emittedGraphHeader = null;
-  for (const entry of newEntries) {
-    if (entry.sectionHeader && entry.sectionHeader !== emittedGraphHeader) {
-      lines.push(entry.sectionHeader);
-      emittedGraphHeader = entry.sectionHeader;
-    }
-    lines.push(entry.raw);
-  }
-  return lines.join('\n');
-}
-
 export function extractMemoryFingerprints(text) {
   const parsed = parseMemoryBlock(text);
   return new Set(parsed.entries.map((e) => e.fingerprint));
 }
 
-export function createReminderDebounceGate({ getEnabled, getRefreshTurns }) {
-  /** @type {Map<string, { lastEmittedText: string, seenFingerprints: Set<string>, turnsSinceEmit: number }>} */
+export function createReminderDebounceGate({ getEnabled, getCooldownTurns, getRefreshTurns } = {}) {
+  /** @type {Map<string, { lastEmittedText: string, lastFingerprints: Set<string>, turnsSinceEmit: number }>} */
   const sessions = new Map();
 
   function sessionIdOf(promptCtx) {
@@ -191,10 +184,20 @@ export function createReminderDebounceGate({ getEnabled, getRefreshTurns }) {
     if (typeof getEnabled === 'function' && !getEnabled()) return assembly;
     if (!assembly || !Array.isArray(assembly.contexts)) return assembly;
 
-    const refreshTurns = Math.max(
-      1,
-      Number(typeof getRefreshTurns === 'function' ? getRefreshTurns() : 25) || 25,
-    );
+    const rawCooldown = typeof getCooldownTurns === 'function' ? getCooldownTurns() : 3;
+    const parsedCooldown = Number(rawCooldown ?? 3);
+    const cooldownTurns = Number.isFinite(parsedCooldown)
+      ? Math.max(0, Math.floor(parsedCooldown))
+      : 3;
+
+    // Retained for backward-compatible options signature; identical content stays silent until
+    // compaction/end or a memory-mutating tool calls resetSession().
+    const rawRefresh = typeof getRefreshTurns === 'function' ? getRefreshTurns() : 25;
+    const parsedRefresh = Number(rawRefresh ?? 25);
+    const _refreshTurns =
+      Number.isFinite(parsedRefresh) && parsedRefresh >= 1 ? Math.floor(parsedRefresh) : 25;
+    void _refreshTurns;
+
     const sid = sessionIdOf(promptCtx);
     const nextContexts = [];
 
@@ -210,10 +213,12 @@ export function createReminderDebounceGate({ getEnabled, getRefreshTurns }) {
       const state = sessions.get(sid);
 
       if (rawText.trim() === '') {
+        if (!state) continue;
+        state.turnsSinceEmit += 1;
         nextContexts.push({
           ...entry,
           name: 'memory-debounced',
-          text: state ? state.lastEmittedText : rawText,
+          text: state.lastEmittedText,
         });
         continue;
       }
@@ -221,62 +226,40 @@ export function createReminderDebounceGate({ getEnabled, getRefreshTurns }) {
       const parsed = parseMemoryBlock(rawText);
       const currentFingerprints = new Set(parsed.entries.map((e) => e.fingerprint));
 
-      let outText = rawText;
+      if (parsed.kind === 'structural_only' || currentFingerprints.size === 0) {
+        if (!state) continue;
+        state.turnsSinceEmit += 1;
+        nextContexts.push({
+          ...entry,
+          name: 'memory-debounced',
+          text: state.lastEmittedText,
+        });
+        continue;
+      }
+
+      let outText;
       if (!state) {
         sessions.set(sid, {
           lastEmittedText: rawText,
-          seenFingerprints: new Set(currentFingerprints),
+          lastFingerprints: new Set(currentFingerprints),
           turnsSinceEmit: 0,
         });
         outText = rawText;
       } else {
         const nextTurns = state.turnsSinceEmit + 1;
-        const shouldRefresh = nextTurns >= refreshTurns;
+        const isSameContent = setsEqual(currentFingerprints, state.lastFingerprints);
 
-        if (parsed.kind === 'structural_only') {
+        if (isSameContent) {
           state.turnsSinceEmit = nextTurns;
           outText = state.lastEmittedText;
-        } else if (shouldRefresh) {
-          state.seenFingerprints = new Set(currentFingerprints);
+        } else if (cooldownTurns === 0 || nextTurns >= cooldownTurns) {
           state.lastEmittedText = rawText;
+          state.lastFingerprints = new Set(currentFingerprints);
           state.turnsSinceEmit = 0;
           outText = rawText;
-        } else if (parsed.kind === 'fallback') {
-          const hasNew = [...currentFingerprints].some((fp) => !state.seenFingerprints.has(fp));
-          if (hasNew) {
-            for (const fp of currentFingerprints) state.seenFingerprints.add(fp);
-            state.lastEmittedText = rawText;
-            state.turnsSinceEmit = 0;
-            outText = rawText;
-          } else {
-            state.turnsSinceEmit = nextTurns;
-            outText = state.lastEmittedText;
-          }
         } else {
-          const newEntries = [];
-          const seenInTurn = new Set();
-          for (const item of parsed.entries) {
-            if (!state.seenFingerprints.has(item.fingerprint) && !seenInTurn.has(item.fingerprint)) {
-              newEntries.push(item);
-              seenInTurn.add(item.fingerprint);
-            }
-          }
-
-          if (newEntries.length === 0) {
-            state.turnsSinceEmit = nextTurns;
-            outText = state.lastEmittedText;
-          } else if (state.seenFingerprints.size === 0) {
-            for (const item of newEntries) state.seenFingerprints.add(item.fingerprint);
-            state.lastEmittedText = rawText;
-            state.turnsSinceEmit = 0;
-            outText = rawText;
-          } else {
-            const deltaText = buildDeltaText(newEntries);
-            for (const item of newEntries) state.seenFingerprints.add(item.fingerprint);
-            state.lastEmittedText = deltaText;
-            state.turnsSinceEmit = 0;
-            outText = deltaText;
-          }
+          state.turnsSinceEmit = nextTurns;
+          outText = state.lastEmittedText;
         }
       }
 

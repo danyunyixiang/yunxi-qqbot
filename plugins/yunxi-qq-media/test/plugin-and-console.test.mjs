@@ -281,16 +281,34 @@ test('POST /overrides rejects forbidden keys, saves atomically, and explicitly c
     assert.equal(persisted.fishVoices[0].name, 'StarlightVoice');
     assert.equal('fishApiKey' in persisted, false);
 
-    // GET /overrides exposes exact 24-key whitelist & effective config
+    // GET /overrides exposes exact 25-key whitelist & effective config
     const getRes = await invokeRoute(webServer, '/api/yunxi-qq-media/overrides', { method: 'GET' });
     assert.equal(getRes.status, 200);
-    assert.equal(getRes.json.whitelist.length, 24);
+    assert.equal(getRes.json.whitelist.length, 25);
     assert.deepEqual(getRes.json.whitelist, [...MEDIA_OVERRIDE_WHITELIST]);
+    assert.equal(getRes.json.effective.reminderCooldownTurns, 3);
     assert.equal(getRes.json.effective.maxTtsCacheFiles, 42);
     assert.equal(getRes.json.effective.maxPrivateTtsCacheFiles, 30);
     assert.equal(getRes.json.effective.maxGroupTtsCacheFiles, 15);
     assert.equal(getRes.json.effective.maxPrivateGeneratedImages, 30);
     assert.equal(getRes.json.effective.maxGroupGeneratedImages, 15);
+
+    // Hot-updating reminderCooldownTurns=0 must persist 0 verbatim and clamp out-of-range values
+    const cdZero = await invokeRoute(webServer, '/api/yunxi-qq-media/overrides', {
+      method: 'POST',
+      headers: SAME_ORIGIN_HEADERS,
+      body: { reminderCooldownTurns: 0 },
+    });
+    assert.equal(cdZero.status, 200);
+    assert.equal(cdZero.json.effective.reminderCooldownTurns, 0);
+
+    const cdClamped = await invokeRoute(webServer, '/api/yunxi-qq-media/overrides', {
+      method: 'POST',
+      headers: SAME_ORIGIN_HEADERS,
+      body: { reminderCooldownTurns: 99 },
+    });
+    assert.equal(cdClamped.status, 200);
+    assert.equal(cdClamped.json.effective.reminderCooldownTurns, 20);
 
     ctx.dispose();
   } finally {
@@ -478,143 +496,195 @@ test('Console /stickers, /stickers/heal, and /health endpoints return expected s
   }
 });
 
-test('createReminderDebounceGate drops policy contexts, debounces relative ages, refreshes on turn threshold & mutations', () => {
+test('createReminderDebounceGate: full snapshot + cooldown throttling, relative age normalization, cooldown=0, empty turns, and disabled passthrough', () => {
+  const HEADER = '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：';
+  const makeBlock = (lines) => [HEADER, ...lines].join('\n');
+
+  // Default cooldownTurns=3 when getCooldownTurns is omitted
   const gate = createReminderDebounceGate({
     getEnabled: () => true,
-    getRefreshTurns: () => 2,
   });
 
-  const pCtx = { sessionId: 'sess-1' };
+  const pCtx = { sessionId: 'sess-basic' };
 
-  // Turn 0: initial emit, drops sandbox:policy & approval:policy, renames memory -> memory-debounced
-  const a0 = gate.transformAssembly(
+  // Pre-state empty dynamic memory turn: skipped cleanly, no fake snapshot created
+  const aEmptyInit = gate.transformAssembly(
     {
       contexts: [
         { name: 'sandbox:policy', text: 'drop me' },
         { name: 'approval:policy', text: 'drop me too' },
-        { name: 'memory', text: '用户喜欢喝拿铁（刚刚）' },
+        { name: 'memory', text: '   ' },
         { name: 'other', text: 'keep me' },
       ],
     },
     pCtx,
   );
   assert.deepEqual(
-    a0.contexts.map((c) => c.name),
+    aEmptyInit.contexts.map((c) => c.name),
+    ['other'],
+    'empty memory before first snapshot must not push a fake memory-debounced block',
+  );
+  assert.equal(gate.sessions.has('sess-basic'), false);
+
+  // Turn 1: initial full snapshot emitted verbatim, drops policy contexts, renames memory -> memory-debounced
+  const snap1 = makeBlock(['- [history] 刚刚 喜欢拿铁（重要性 3）：用户喜欢喝拿铁（just now）']);
+  const a1 = gate.transformAssembly(
+    {
+      contexts: [
+        { name: 'sandbox:policy', text: 'drop me' },
+        { name: 'approval:policy', text: 'drop me too' },
+        { name: 'memory', text: snap1 },
+        { name: 'other', text: 'keep me' },
+      ],
+    },
+    pCtx,
+  );
+  assert.deepEqual(
+    a1.contexts.map((c) => c.name),
     ['memory-debounced', 'other'],
   );
-  assert.equal(a0.contexts[0].text, '用户喜欢喝拿铁（刚刚）');
+  assert.equal(a1.contexts[0].text, snap1);
 
-  // Turn 1: only relative age changed -> debounced keeps previous text verbatim!
-  const a1 = gate.transformAssembly({ contexts: [{ name: 'memory', text: '用户喜欢喝拿铁（3 分钟前）' }] }, pCtx);
-  assert.equal(a1.contexts[0].text, '用户喜欢喝拿铁（刚刚）');
+  // Turn 2 (within cooldown=3): content changed -> frozen on snap1 byte-for-byte!
+  const snap2 = makeBlock(['- [history] 刚刚 改喝美式（重要性 3）：用户今天改喝美式']);
+  const a2 = gate.transformAssembly({ contexts: [{ name: 'memory', text: snap2 }] }, pCtx);
+  assert.equal(a2.contexts[0].text, snap1);
 
-  // Turn 2: refreshTurns=2 reached -> refreshes to latest text
-  const a2 = gate.transformAssembly({ contexts: [{ name: 'memory', text: '用户喜欢喝拿铁（5 分钟前）' }] }, pCtx);
-  assert.equal(a2.contexts[0].text, '用户喜欢喝拿铁（5 分钟前）');
+  // Turn 3 (within cooldown=3): content changed again -> still frozen on snap1!
+  const snap3 = makeBlock(['- [history] 1 分钟前 手冲咖啡（重要性 3）：用户刚买了手冲壶']);
+  const a3 = gate.transformAssembly({ contexts: [{ name: 'memory', text: snap3 }] }, pCtx);
+  assert.equal(a3.contexts[0].text, snap1);
 
-  // Mutating tool event resets session state so next turn emits fresh immediately
-  gate.handleSessionEvent({ id: 'sess-1' }, { type: 'tool/result', data: { toolName: 'memory_update' } });
-  const a3 = gate.transformAssembly({ contexts: [{ name: 'memory', text: '用户改喝美式（刚刚）' }] }, pCtx);
-  assert.equal(a3.contexts[0].text, '用户改喝美式（刚刚）');
+  // Turn 4 (cooldown=3 reached, nextTurns=3 >= 3) with changed content -> emits FULL snap4 (no delta header!)
+  const snap4 = makeBlock([
+    '- [history] 2 分钟前 手冲咖啡（重要性 3）：用户刚买了手冲壶',
+    '- [history] 刚刚 烘焙豆（重要性 3）：偏爱浅烘耶加雪菲',
+  ]);
+  const a4 = gate.transformAssembly({ contexts: [{ name: 'memory', text: snap4 }] }, pCtx);
+  assert.equal(a4.contexts[0].text, snap4);
+  assert.equal(a4.contexts[0].text.includes('[记忆库增量补充]'), false);
+
+  // Test cooldownTurns = 0 (immediate full-snapshot emission on any real change, silent on age-only drift)
+  const zeroGate = createReminderDebounceGate({
+    getEnabled: () => true,
+    getCooldownTurns: () => 0,
+  });
+  const zCtx = { sessionId: 'sess-zero' };
+  const z1 = zeroGate.transformAssembly({ contexts: [{ name: 'memory', text: snap1 }] }, zCtx);
+  assert.equal(z1.contexts[0].text, snap1);
+
+  // Only Chinese & English relative ages changed -> silent!
+  const snap1AgeDrift = makeBlock(['- [history] 3 分钟前 喜欢拿铁（重要性 3）：用户喜欢喝拿铁（5 min ago）']);
+  const z2 = zeroGate.transformAssembly({ contexts: [{ name: 'memory', text: snap1AgeDrift }] }, zCtx);
+  assert.equal(z2.contexts[0].text, snap1, 'relative age drift must not trigger re-emit even when cooldown=0');
+
+  // Real content change with cooldown=0 -> immediately emits FULL new snapshot!
+  const z3 = zeroGate.transformAssembly({ contexts: [{ name: 'memory', text: snap2 }] }, zCtx);
+  assert.equal(z3.contexts[0].text, snap2);
+  assert.equal(z3.contexts[0].text.includes('[记忆库增量补充]'), false);
+
+  // Disabled gate passes assembly through untouched
+  const offGate = createReminderDebounceGate({ getEnabled: () => false, getCooldownTurns: () => 3 });
+  const rawAssembly = {
+    contexts: [
+      { name: 'sandbox:policy', text: 'keep when disabled' },
+      { name: 'memory', text: snap1 },
+    ],
+  };
+  const offRes = offGate.transformAssembly(rawAssembly, pCtx);
+  assert.deepEqual(
+    offRes.contexts.map((c) => c.name),
+    ['sandbox:policy', 'memory'],
+  );
 });
 
-test('createReminderDebounceGate line-level delta injection: rotation=3 silence, no pinned repeat, structural-only guard, 6 mutators, compaction, and multi-session isolation', () => {
+test('createReminderDebounceGate full-snapshot cooldown: silent when unchanged past cooldown, structural/empty guard, 6 mutators & compaction break cooldown, multi-session isolation', () => {
   const HEADER = '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：';
   const GRAPH_HEADER = '[检索线索] 以下为实体图搜索的链路信息，仅供定位参考，非事实断言：';
   const makeBlock = (lines) => [HEADER, ...lines].join('\n');
 
   const gate = createReminderDebounceGate({
     getEnabled: () => true,
+    getCooldownTurns: () => 3,
     getRefreshTurns: () => 25,
   });
 
   const privCtx = { sessionId: 'sess-private' };
   const groupCtx = { sessionId: 'sess-group' };
 
-  const p1 = (age) => `- [preference] ${age} 称呼习惯（重要性 5）：叫我小云\n〔情绪记录·单次场合〕小云在「取名」这件事上开心。这是场合性的，不要当作一贯表现。`;
-  const p2 = (age) => `- [constraint] ${age} 回复约束（重要性 5）：不要长篇说教`;
   const epi = (idx, age) => `- [history] ${age} 事件${idx}（重要性 3）：关于话题 ${idx} 的详细记录`;
+  const multiLine = (age) =>
+    `- [preference] ${age} 称呼习惯（重要性 5）：叫我小云\n〔情绪记录·单次场合〕小云在「取名」这件事上开心。这是场合性的，不要当作一贯表现。`;
 
-  // Turn 0: initial full emit (P1, P2, E1..E3)
-  const raw0 = makeBlock([p1('3 天前'), p2('2 天前'), '〔约束/偏好类另有 1 条未展示〕', epi(1, '1 小时前'), epi(2, '2 小时前'), epi(3, '3 小时前')]);
-  const r0 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
-  assert.equal(r0.contexts[0].name, 'memory-debounced');
-  assert.equal(r0.contexts[0].text, raw0);
-
-  // Turn 0 duplicate assembly (same turn refreshContext with updated relative age) -> byte-for-byte identical
-  const raw0b = makeBlock([p1('3 天前'), p2('2 天前'), '〔约束/偏好类另有 1 条未展示〕', epi(1, '2 小时前'), epi(2, '3 小时前'), epi(3, '4 小时前')]);
-  const r0b = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
-  assert.equal(r0b.contexts[0].text, raw0);
-
-  // Turn 1 (rotation=3 serves E4..E6 alongside seen P1/P2) -> delta ONLY contains E4..E6, NO P1/P2!
-  const raw1 = makeBlock([p1('4 天前'), p2('3 天前'), epi(4, '10 分钟前'), epi(5, '20 分钟前'), epi(6, '30 分钟前')]);
+  // Turn 1: initial full dynamic snapshot
+  const raw1 = makeBlock([multiLine('3 天前'), '〔约束/偏好类另有 1 条未展示〕', epi(1, '1 小时前'), epi(2, '2 小时前')]);
   const r1 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw1 }] }, privCtx);
-  const t1 = r1.contexts[0].text;
-  assert.ok(t1.startsWith('[记忆库增量补充]\n'));
-  assert.ok(t1.includes('事件4') && t1.includes('事件5') && t1.includes('事件6'));
-  assert.equal(t1.includes('称呼习惯'), false, 'delta must NOT repeat already-seen pinned entry P1');
-  assert.equal(t1.includes('回复约束'), false, 'delta must NOT repeat already-seen pinned entry P2');
+  assert.equal(r1.contexts[0].name, 'memory-debounced');
+  assert.equal(r1.contexts[0].text, raw1);
 
-  // Turn 2 (rotation=3 serves E7..E9) -> delta ONLY contains E7..E9
-  const raw2 = makeBlock([p1('4 天前'), p2('3 天前'), epi(7, '5 分钟前'), epi(8, '6 分钟前'), epi(9, '7 分钟前')]);
+  // Turns 2 & 3 (inside cooldown=3) with different dynamic memories -> frozen on raw1!
+  const raw2 = makeBlock([multiLine('3 天前'), epi(3, '10 分钟前'), epi(4, '20 分钟前')]);
   const r2 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw2 }] }, privCtx);
-  assert.ok(r2.contexts[0].text.startsWith('[记忆库增量补充]\n'));
-  assert.ok(r2.contexts[0].text.includes('事件7') && !r2.contexts[0].text.includes('事件4'));
+  assert.equal(r2.contexts[0].text, raw1, 'turn 2 inside cooldown must stay frozen on raw1');
 
-  // Turn 3 (rotation=3 serves E10..E12 + a new graph hint) -> delta contains E10..E12 + graph hint header & line
-  const raw3 = makeBlock([
-    p1('4 天前'),
-    p2('3 天前'),
-    epi(10, '1 分钟前'),
-    epi(11, '2 分钟前'),
-    epi(12, '3 分钟前'),
+  const raw3 = makeBlock([multiLine('3 天前'), epi(5, '5 分钟前'), epi(6, '6 分钟前')]);
+  const r3 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw3 }] }, privCtx);
+  assert.equal(r3.contexts[0].text, raw1, 'turn 3 inside cooldown must stay frozen on raw1');
+
+  // Turn 4 (cooldown elapsed, nextTurns=3 >= 3) with changed dynamic memories + graph hint -> emits FULL raw4!
+  const raw4 = makeBlock([
+    multiLine('4 天前'),
+    epi(7, '1 分钟前'),
+    epi(8, '2 分钟前'),
     GRAPH_HEADER,
     '- [线索/project] 5 天前 关联仓库（重要性 4）：yunxi-qqbot 主仓线索',
   ]);
-  const r3 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw3 }] }, privCtx);
-  const t3 = r3.contexts[0].text;
-  assert.ok(t3.includes('事件10') && t3.includes(GRAPH_HEADER) && t3.includes('关联仓库'));
-  assert.equal(t3.includes('称呼习惯'), false);
-
-  // Turn 4 (5th turn: rotation wraps back to E1..E3 with changed relative ages!) -> 0 new entries -> returns Turn 3's delta verbatim!
-  const raw4 = makeBlock([p1('5 天前'), p2('4 天前'), epi(1, '5 小时前'), epi(2, '6 小时前'), epi(3, '7 小时前')]);
   const r4 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
-  assert.equal(r4.contexts[0].text, t3, '5th turn wrap-around must return lastEmittedText byte-for-byte for host skip');
+  assert.equal(r4.contexts[0].text, raw4, 'turn 4 after cooldown must emit COMPLETE raw snapshot');
+  assert.equal(r4.contexts[0].text.includes('[记忆库增量补充]'), false);
 
-  // Structural-only turn (header/footer/tags with 0 entries) -> must NOT falsely trigger or emit empty delta!
+  // Subsequent 30 turns with identical content (only relative ages drifting) -> stays silent even past cooldown & refreshTurns=25!
+  for (let i = 1; i <= 30; i += 1) {
+    const sameWithDriftedAge = makeBlock([
+      multiLine(`${4 + i} 天前`),
+      epi(7, `${i + 1} 分钟前`),
+      epi(8, `${i + 2} 分钟前`),
+      GRAPH_HEADER,
+      `- [线索/project] ${5 + i} 天前 关联仓库（重要性 4）：yunxi-qqbot 主仓线索`,
+    ]);
+    const rSame = gate.transformAssembly({ contexts: [{ name: 'memory', text: sameWithDriftedAge }] }, privCtx);
+    assert.equal(rSame.contexts[0].text, raw4, `unchanged turn #${i} must stay silent byte-for-byte`);
+  }
+
+  // Structural-only turn & empty turn when state exists -> keep raw4 silent without corrupting state
   const structOnly = `<memories>\n${HEADER}\n〔约束/偏好类另有 0 条未展示〕\n</memories>`;
   const rStruct = gate.transformAssembly({ contexts: [{ name: 'memory', text: structOnly }] }, privCtx);
-  assert.equal(rStruct.contexts[0].text, t3, 'structural-only turn must keep lastEmittedText');
+  assert.equal(rStruct.contexts[0].text, raw4, 'structural-only turn must keep lastEmittedText');
 
-  // Empty text turn when state exists -> must NOT crash or emit empty diff
   const rEmpty = gate.transformAssembly({ contexts: [{ name: 'memory', text: '   ' }] }, privCtx);
-  assert.equal(rEmpty.contexts[0].text, t3);
+  assert.equal(rEmpty.contexts[0].text, raw4, 'empty turn after state must keep lastEmittedText');
 
-  // Multi-session isolation: group session is completely independent and emits full block on its Turn 0
-  const groupRaw0 = makeBlock([p1('3 天前'), epi(1, '1 小时前')]);
-  const gr0 = gate.transformAssembly({ contexts: [{ name: 'memory', text: groupRaw0 }] }, groupCtx);
-  assert.equal(gr0.contexts[0].text, groupRaw0, 'group session must start fresh independently of private session');
+  // Since cooldown already elapsed long ago, the next turn with real new content emits FULL snapshot immediately!
+  const raw5 = makeBlock([multiLine('10 天前'), epi(9, '刚刚')]);
+  const r5 = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw5 }] }, privCtx);
+  assert.equal(r5.contexts[0].text, raw5);
 
-  // Verify 25-turn periodic full refresh (advance private session until refreshTurns=25)
-  let lastOut = t3;
-  // Currently turnsSinceEmit for privCtx is 2 (from r4 and rStruct; rEmpty preserved state).
-  // Run 22 more silent turns (turnsSinceEmit 3..24), still returning t3
-  for (let i = 0; i < 22; i += 1) {
-    const r = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
-    assert.equal(r.contexts[0].text, t3);
-    lastOut = r.contexts[0].text;
-  }
-  assert.equal(lastOut, t3);
-  // 25th silent turn -> full refresh!
-  const rRefresh = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw4 }] }, privCtx);
-  assert.equal(rRefresh.contexts[0].text, raw4, '25th turn must emit full rawText refresh');
+  // Multi-session isolation: group session starts fresh independently and emits its full snapshot immediately
+  const groupRaw1 = makeBlock([epi(101, '1 小时前')]);
+  const gr1 = gate.transformAssembly({ contexts: [{ name: 'memory', text: groupRaw1 }] }, groupCtx);
+  assert.equal(gr1.contexts[0].text, groupRaw1, 'group session must start fresh independently of private session');
 
-  // Verify compaction/end resets session for full refresh
+  // Group session is now in cooldown while private session events do NOT affect group session
   gate.handleSessionEvent({ id: 'sess-private' }, { type: 'compaction/end' });
-  const rAfterCompact = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
-  assert.equal(rAfterCompact.contexts[0].text, raw0, 'compaction/end must trigger full refresh');
+  const groupRaw2 = makeBlock([epi(102, '刚刚')]);
+  const gr2 = gate.transformAssembly({ contexts: [{ name: 'memory', text: groupRaw2 }] }, groupCtx);
+  assert.equal(gr2.contexts[0].text, groupRaw1, 'private compaction must NOT reset group session cooldown');
 
-  // Verify ALL 6 memory mutating tools trigger full refresh
+  // Private session after compaction/end breaks cooldown immediately and emits full snapshot
+  const rAfterCompact = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw1 }] }, privCtx);
+  assert.equal(rAfterCompact.contexts[0].text, raw1, 'compaction/end must immediately break cooldown');
+
+  // ALL 6 memory-mutating tools immediately break cooldown on the very next turn (even at turnsSinceEmit=0!)
   const allMutators = [
     'memory_save',
     'memory_pin',
@@ -623,18 +693,28 @@ test('createReminderDebounceGate line-level delta injection: rotation=3 silence,
     'memory_archive',
     'memory_forget',
   ];
-  for (const toolName of allMutators) {
-    // Confirm silent before tool call
-    const silent = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
-    assert.equal(silent.contexts[0].text, raw0);
-
-    gate.handleSessionEvent({ id: 'sess-private' }, { type: 'tool/result', data: { toolName } });
-    const afterMut = gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0b }] }, privCtx);
-    assert.equal(afterMut.contexts[0].text, raw0b, `${toolName} must reset session and emit full refresh`);
-
-    // Re-baseline back to raw0 for next iteration
+  for (let idx = 0; idx < allMutators.length; idx += 1) {
+    const toolName = allMutators[idx];
+    // Establish fresh baseline (turnsSinceEmit=0, inside cooldown!)
     gate.resetSession('sess-private');
-    gate.transformAssembly({ contexts: [{ name: 'memory', text: raw0 }] }, privCtx);
+    const baseSnap = makeBlock([epi(200 + idx, '1 小时前')]);
+    const changedSnap = makeBlock([epi(300 + idx, '刚刚')]);
+    assert.equal(
+      gate.transformAssembly({ contexts: [{ name: 'memory', text: baseSnap }] }, privCtx).contexts[0].text,
+      baseSnap,
+    );
+
+    // Confirm cooldown WOULD block changedSnap without mutation
+    assert.equal(
+      gate.transformAssembly({ contexts: [{ name: 'memory', text: changedSnap }] }, privCtx).contexts[0].text,
+      baseSnap,
+      `cooldown should still freeze before ${toolName}`,
+    );
+
+    // Trigger mutator -> immediately breaks cooldown!
+    gate.handleSessionEvent({ id: 'sess-private' }, { type: 'tool/result', data: { toolName } });
+    const afterMut = gate.transformAssembly({ contexts: [{ name: 'memory', text: changedSnap }] }, privCtx);
+    assert.equal(afterMut.contexts[0].text, changedSnap, `${toolName} must break cooldown and emit full snapshot`);
   }
 });
 
@@ -659,13 +739,13 @@ test('system-prompt/assemble runs reminderGate AFTER await next() so upstream ds
       return origOn(event, listener, ...rest);
     };
 
-    // 1. Mount yunxi-qq-media FIRST
-    apply(ctx, { runtimeRoot: dir, dshHome: join(dir, 'dsh') });
+    // 1. Mount yunxi-qq-media FIRST with reminderCooldownTurns=2 to verify index.js wires getCooldownTurns
+    apply(ctx, { runtimeRoot: dir, dshHome: join(dir, 'dsh'), reminderCooldownTurns: 2 });
     assert.equal(assembleListeners.length, 1);
 
     // 2. Mount simulated dsh-mneme vector-prefetch recompute listener SECOND
     let mnemeSawMemoryEntry = false;
-    const vectorRecomputedText =
+    let vectorRecomputedText =
       '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：\n- [preference] 刚刚 向量预取命中（重要性 5）：喜欢喝手冲咖啡';
     assembleListeners.push(async (assembly, _promptCtx, next) => {
       await new Promise((r) => setTimeout(r, 10));
@@ -688,6 +768,7 @@ test('system-prompt/assemble runs reminderGate AFTER await next() so upstream ds
       return dispatch();
     };
 
+    const firstVectorText = vectorRecomputedText;
     const assembly = {
       contexts: [
         { name: 'sandbox:policy', text: 'drop' },
@@ -701,9 +782,25 @@ test('system-prompt/assemble runs reminderGate AFTER await next() so upstream ds
     assert.equal(finalAssembly.contexts[0].name, 'memory-debounced');
     assert.equal(
       finalAssembly.contexts[0].text,
-      vectorRecomputedText,
+      firstVectorText,
       'debounced output MUST reflect vector-recomputed text produced inside next()',
     );
+
+    // Turn 2 (within reminderCooldownTurns=2): vector recomputes new content, but debounce keeps Turn 1 verbatim
+    vectorRecomputedText =
+      '[记忆库] 来自 dsh-mneme 的跨会话记忆（用户偏好与高优先级项目/决策）：\n- [history] 刚刚 新话题（重要性 3）：讨论晚饭吃火锅';
+    const turn2 = await runWaterfall(
+      { contexts: [{ name: 'memory', text: '[记忆库] 初始\n- [history] 刚刚 占位（重要性 3）：x' }] },
+      { sessionId: 'order-sess' },
+    );
+    assert.equal(turn2.contexts[0].text, firstVectorText, 'turn 2 inside cooldown=2 must stay frozen');
+
+    // Turn 3 (cooldown=2 elapsed): emits complete new vector-recomputed snapshot
+    const turn3 = await runWaterfall(
+      { contexts: [{ name: 'memory', text: '[记忆库] 初始\n- [history] 刚刚 占位（重要性 3）：y' }] },
+      { sessionId: 'order-sess' },
+    );
+    assert.equal(turn3.contexts[0].text, vectorRecomputedText, 'turn 3 after cooldown=2 must emit full snapshot');
 
     ctx.dispose();
   } finally {

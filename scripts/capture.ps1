@@ -40,7 +40,7 @@ $MediaAllowedKeys = @(
     'fishFormat', 'autoNormalizeVolume', 'targetLoudnessDb', 'fishProxyUrl',
     'fishTimeoutMs', 'fishMaxRetries',
     'localTtsDefaultInstructions', 'localTtsTimeoutMs',
-    'enableReminderDebounce', 'reminderRefreshTurns',
+    'enableReminderDebounce', 'reminderCooldownTurns', 'reminderRefreshTurns',
     'imageRatePrivateUnlimited', 'imageRateGroupGapSec', 'imageRateGroupMaxPerHour',
     'maxTtsCacheFiles', 'maxGeneratedImages',
     'maxPrivateTtsCacheFiles', 'maxGroupTtsCacheFiles',

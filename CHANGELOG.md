@@ -2,6 +2,24 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.2.1] - 2026-12-20
+
+修正 `v1.2.0` 行级增量防抖与 DSH 宿主 `<system-reminder>` 覆盖替换语义冲突的问题，改为「置顶记忆进系统提示词 + 动态完整快照冷却节流」分层架构，并补齐 `dsh-mneme` `sleep` 模式的硬墙分桶隔离（对应 `dsh-mneme` Fork `0.18.1-qq.20261220.2`）。
+
+### 新增
+
+- **置顶记忆独立系统提示词分层（`dsh-mneme` `0.18.1-qq.20261220.2`）**
+  - 新增配置开关 `pinnedInSystemSection`（默认 `false` 保持上游全兼容，冷模板 `cordis.patch.yml.tmpl` 显式开启 `true`）：开启后置顶记忆由 `dsh-mneme` 直接输出到动态求值的 `systemPrompt.section`（省略相对时间以稳定前缀缓存，增删改置顶次轮实时生效、未变零重发、永不被 `<system-reminder>` 覆盖）；`<system-reminder>` 按精确 ID 剔除已前置置顶，仅保留动态召回条目。
+- **`sleep` 模式硬墙分桶隔离（`dsh-mneme` `src/dream/sleep.js`）**
+  - 硬墙模式下（`strictScope && scopeHardWallWorkspaces` 非空），`sleep` 的规律提炼（Phase 4）与情感特质提炼（Phase 5）按硬墙工作区分桶独立扫描与落盘，新铸造或刷新的 `pattern` 强制写入对应 `workspace_scope` 与 `explicit` 标记，保留 `sleepModeEnabled` 与情感记忆功能同时彻底杜绝群聊规律穿透进私聊。
+- **动态记忆刷新冷却热配置（`yunxi-qq-media`）**
+  - 四端白名单同步新增 `reminderCooldownTurns`（默认 `3`，钳制 `0..20`，24 → 25 键）：`config.js`、`client.js`、`scripts/capture.ps1` 与私有仓 `qq-media.overrides.json.tmpl` 保持顺序完全一致。
+
+### 修复与变更
+
+- **重构 `<system-reminder>` 防抖为「完整动态快照 + 冷却节流」**：移除与宿主 `replaces earlier versions` 语义冲突的 `[记忆库增量补充]` 残缺单条补丁；放行路径一律输出完整原始动态快照，冷却期内（默认 3 轮）内容变化亦保持静音，满冷却且内容变化或执行 6 个记忆写工具/`compaction/end` 时立即放行完整新快照；保持 `await next()` 后执行时序。
+- **运行态 `memory.db` 清理（先热备后执行）**：保留 `sleepModeEnabled`、`sleepAffectiveEnabled` 与 `injectRotationTurns=3` 不变，将历史 10 条无作用域 `sleep` `pattern` 按归属归位 4 条至对应硬墙 `explicit` 并归档 6 条重复项，活跃全局 `NULL` 条目归零；核销 `docs/KNOWN-ISSUES.md` 第 2 项观察记录。
+
 ## [1.2.0] - 2026-12-20
 
 围绕媒体缓存按会话目录隔离、`dsh-mneme` `<system-reminder>` 行级增量防抖与硬墙总览隔离，以及 `persona.prefix` 记忆/分条提示词优化完成本轮加固（对应 `dsh-mneme` Fork `0.18.1-qq.20261220.1`）。

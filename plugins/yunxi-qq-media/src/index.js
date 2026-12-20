@@ -156,9 +156,10 @@ export const apply = (ctx, config = {}, deps = {}) => {
   // Mount HTTP Console API under /api/yunxi-qq-media/* when optional `webServer` service exists
   const httpConsole = mountHttpConsole(ctx, controller);
 
-  // Mount <system-reminder> memory debounce gate
+  // Mount <system-reminder> memory debounce gate (full dynamic snapshot + cooldown throttling)
   const reminderGate = createReminderDebounceGate({
     getEnabled: () => controller.getRuntime().enableReminderDebounce,
+    getCooldownTurns: () => controller.getRuntime().reminderCooldownTurns,
     getRefreshTurns: () => controller.getRuntime().reminderRefreshTurns,
   });
 
