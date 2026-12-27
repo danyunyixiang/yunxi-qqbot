@@ -68,7 +68,7 @@ export const apply = (ctx, rawConfig = {}) => {
     }
   }
 
-  // Load hot overrides from state/qq-core.overrides.json (49-key strict whitelist)
+  // Load hot overrides from state/qq-core.overrides.json (52-key strict whitelist)
   const savedOverrides = loadOverrides(config, logger)
   const overridesRef = { current: { ...savedOverrides } }
   const appliedKeys = applyOverrides(config, baseConfig, savedOverrides)

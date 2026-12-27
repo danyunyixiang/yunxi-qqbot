@@ -16,6 +16,7 @@ $cfg = $ctx.MachineConfig
 
 # Strict field whitelists (v3.1 architecture Section Four + repo-scaffold contract)
 $CoreAllowedKeys = @(
+    'provider', 'model', 'reasoningEffort',
     'ownerIds', 'ownerLabel', 'requireMention', 'replyToPrivate',
     'privateMode', 'privateAllow', 'groupMode', 'groupAllow',
     'directPrompt', 'groupPrompt',
@@ -54,7 +55,7 @@ foreach ($fk in @(
     'runtimeRoot', 'workspaceRoot', 'imageCacheDir', 'stateDir',
     'ttsOutputDir', 'generatedImageDir', 'stickerWorkspaceDir',
     'taggerPythonPath', 'taggerScriptPath', 'validatorScriptPath',
-    'provider', 'model', 'preset', 'cwd'
+    'preset', 'cwd'
 )) {
     [void]$ForbiddenKeys.Add($fk)
 }

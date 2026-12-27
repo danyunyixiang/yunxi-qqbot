@@ -95,6 +95,7 @@
       ],
       "reasoningEfforts": {
         "low": "low",
+        "medium": "medium",
         "high": "high",
         "max": "max"
       },
@@ -121,6 +122,7 @@
             "reasoningEfforts": {
               "off": null,
               "low": "low",
+              "medium": "medium",
               "high": "high",
               "max": "max"
             }

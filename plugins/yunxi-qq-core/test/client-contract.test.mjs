@@ -15,6 +15,7 @@ const EXPECTED_ID = 'yunxi-qq-core';
 
 const EXPECTED_CORE_ENDPOINTS = [
   'GET /api/yunxi-qq-core/status',
+  'GET /api/yunxi-qq-core/models',
   'POST /api/yunxi-qq-core/reconnect',
   'GET /api/yunxi-qq-core/sessions',
   'POST /api/yunxi-qq-core/sessions/reset',
@@ -67,6 +68,9 @@ function createMockDom() {
 function createMockReact() {
   let states = [];
   let stateCursor = 0;
+  let callbacks = [];
+  let callbackDeps = [];
+  let callbackCursor = 0;
   let effects = [];
   let effectDeps = [];
   let effectCleanups = [];
@@ -120,6 +124,7 @@ function createMockReact() {
 
   function rerender() {
     stateCursor = 0;
+    callbackCursor = 0;
     effectCursor = 0;
     pendingEffects = [];
     const raw = rootFn(rootProps);
@@ -158,8 +163,15 @@ function createMockReact() {
     }
   }
 
-  function useCallback(fn) {
-    return fn;
+  function useCallback(fn, deps) {
+    const idx = callbackCursor++;
+    const prev = callbackDeps[idx];
+    const changed = !prev || !deps || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]));
+    if (changed) {
+      callbackDeps[idx] = deps;
+      callbacks[idx] = fn;
+    }
+    return callbacks[idx];
   }
 
   Component.prototype.isReactComponent = true;
@@ -174,6 +186,8 @@ function createMockReact() {
 
   function mount(fn, props = {}) {
     states = [];
+    callbacks = [];
+    callbackDeps = [];
     effects = [];
     effectDeps = [];
     effectCleanups = [];
@@ -458,11 +472,41 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
         ],
       });
     }
+    if (method === 'GET' && url === '/api/yunxi-qq-core/models') {
+      return json({
+        ok: true,
+        providers: [
+          {
+            id: 'legacy-gw',
+            displayName: 'Legacy Gateway',
+            models: [
+              { id: 'flash-v1', name: 'Flash V1', reasoningEfforts: ['off', 'low', 'high'], defaultReasoningEffort: 'low' },
+            ],
+          },
+          {
+            id: 'demo-ai',
+            displayName: 'Demo AI',
+            models: [
+              { id: 'demo-hydrogen', name: 'Demo Hydrogen', reasoningEfforts: ['off', 'low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+              { id: 'demo-tts', name: 'Demo TTS', reasoningEfforts: [], defaultReasoningEffort: '' },
+            ],
+          },
+        ],
+        hostDefault: { provider: 'demo-ai', model: 'demo-hydrogen', reasoningEffort: 'medium' },
+        current: { provider: 'legacy-gw', model: 'flash-v1', reasoningEffort: 'low' },
+        base: { provider: 'legacy-gw', model: 'flash-v1', reasoningEffort: 'low' },
+        overrides: { provider: null, model: null, reasoningEffort: null },
+        knownReasoningEfforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      });
+    }
     if (method === 'GET' && url === '/api/yunxi-qq-core/overrides') {
       return json({
         ok: true,
         file: 'state/qq-core.overrides.json',
         values: {
+          provider: 'legacy-gw',
+          model: 'flash-v1',
+          reasoningEffort: 'low',
           privateMode: 'allowlist',
           privateAllow: ['10002'],
           groupMode: 'allowlist',
@@ -475,8 +519,8 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
           contextSwapMinTokens: 150000,
         },
         overrides: {},
-        allowedKeys: ['privateAllow', 'groupAllow', 'mergeWindowMs'],
-        forbiddenKeys: ['accessToken', 'wsUrl'],
+        allowedKeys: ['provider', 'model', 'reasoningEffort', 'privateAllow', 'groupAllow', 'mergeWindowMs'],
+        forbiddenKeys: ['accessToken', 'wsUrl', 'preset'],
         whitelistConsistency: {
           consistent: false,
           checked: true,
@@ -505,14 +549,20 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
       return json({ ok: true, schedule: { id: 'sched-2', ...parsedBody, status: 'active' } }, 201);
     }
     if (method === 'POST' && url === '/api/yunxi-qq-core/overrides') {
+      const p = parsedBody.patch || {};
+      const isModelSave = Object.prototype.hasOwnProperty.call(p, 'provider') || Object.prototype.hasOwnProperty.call(p, 'model');
       return json({
         ok: true,
-        values: { privateAllow: ['10002', '10003'], mergeWindowMs: 6500 },
-        overrides: parsedBody.patch,
-        appliedKeys: Object.keys(parsedBody.patch || {}),
+        values: Object.assign(
+          { provider: 'legacy-gw', model: 'flash-v1', reasoningEffort: 'low', privateAllow: ['10002', '10003'], mergeWindowMs: 5000 },
+          p.provider === null ? { provider: 'legacy-gw', model: 'flash-v1', reasoningEffort: 'low' } : p,
+        ),
+        overrides: p.provider === null ? {} : p,
+        appliedKeys: Object.keys(p),
         ignoredKeys: [],
         file: 'state/qq-core.overrides.json',
-        whitelistChanged: true,
+        whitelistChanged: !isModelSave,
+        modelChanged: isModelSave,
         whitelistConsistency: {
           consistent: false,
           checked: true,
@@ -551,6 +601,7 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
   // Verify initial parallel GETs all use same-origin credentials
   const initUrls = calls.map((c) => `${c.method} ${c.url}`);
   assert.ok(initUrls.includes('GET /api/yunxi-qq-core/status'));
+  assert.ok(initUrls.includes('GET /api/yunxi-qq-core/models'));
   assert.ok(initUrls.includes('GET /api/yunxi-qq-core/sessions'));
   assert.ok(initUrls.includes('GET /api/yunxi-qq-core/schedules'));
   assert.ok(initUrls.includes('GET /api/yunxi-qq-core/overrides'));
@@ -559,8 +610,10 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
     assert.ok(c.url.startsWith('/api/yunxi-qq-core/'));
   }
 
-  // Verify Hard-wall Consistency Banner & capture/deploy reminder rendered
+  // Verify Hard-wall Consistency Banner, Default Model Card, & capture/deploy reminder rendered
   const fullText = collectText(tree);
+  assert.match(fullText, /默认模型与思考强度/);
+  assert.match(fullText, /legacy-gw \/ flash-v1 · low/);
   assert.match(fullText, /白名单与 dsh-mneme 硬墙不同步/);
   assert.match(fullText, /群_20001/);
   assert.match(fullText, /capture\.ps1/);
@@ -626,6 +679,39 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
   assert.equal(createCall.body.prompt, '记得喝水');
   assert.equal(createCall.body.mode, 'ai');
 
+  // Switch default provider -> model -> reasoningEffort and save
+  const providerSelect = findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'default-provider')[0];
+  assert.ok(providerSelect, 'Default provider select must exist');
+  providerSelect.props.onChange({ target: { value: 'demo-ai' } });
+  tree = app.render();
+  const modelSelect = findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'default-model')[0];
+  assert.equal(modelSelect.props.value, 'demo-hydrogen'); // auto-selected first model of demo-ai
+  const effortSelect = findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'default-reasoning-effort')[0];
+  effortSelect.props.onChange({ target: { value: 'medium' } });
+  tree = app.render();
+  const saveModelBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('保存默认模型'))[0];
+  assert.ok(saveModelBtn);
+  assert.equal(Boolean(saveModelBtn.props.disabled), false);
+  await saveModelBtn.props.onClick();
+  await flushMicrotasks();
+  tree = app.render();
+  const modelSaveCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/overrides' && c.body?.patch?.provider === 'demo-ai');
+  assert.ok(modelSaveCall, 'Saving default model must POST provider/model/reasoningEffort patch');
+  assert.deepEqual(modelSaveCall.body, {
+    patch: { provider: 'demo-ai', model: 'demo-hydrogen', reasoningEffort: 'medium' },
+  });
+
+  // Reset default model override back to cold config
+  const resetModelBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('恢复冷配置默认'))[0];
+  assert.ok(resetModelBtn, 'Reset to cold default button must appear when model override is active');
+  await resetModelBtn.props.onClick();
+  await flushMicrotasks();
+  const modelResetCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/overrides' && c.body?.patch?.provider === null);
+  assert.ok(modelResetCall);
+  assert.deepEqual(modelResetCall.body, {
+    patch: { provider: null, model: null, reasoningEffort: null },
+  });
+
   // Edit hot-tuning whitelisted field & save
   tree = app.render();
   const mergeInput = findNodes(tree, (n) => n.type === 'input' && n.props.type === 'number' && n.props.value === '5000')[0];
@@ -636,7 +722,7 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
   assert.ok(saveBtn);
   await saveBtn.props.onClick();
   await flushMicrotasks();
-  const saveCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/overrides');
+  const saveCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/overrides' && c.body?.patch?.mergeWindowMs === 6500);
   assert.ok(saveCall);
   assert.deepEqual(saveCall.body, { patch: { mergeWindowMs: 6500 } });
 
@@ -665,6 +751,7 @@ test('yunxi-qq-core/client.js enforces zero hardcoding, zero secrets, zero extra
   // Verify every client API call route matches the documented contract
   const routesInClient = [
     ['/status', 'GET /api/yunxi-qq-core/status'],
+    ['/models', 'GET /api/yunxi-qq-core/models'],
     ['/reconnect', 'POST /api/yunxi-qq-core/reconnect'],
     ['/sessions', 'GET /api/yunxi-qq-core/sessions'],
     ['/sessions/reset', 'POST /api/yunxi-qq-core/sessions/reset'],
@@ -675,7 +762,7 @@ test('yunxi-qq-core/client.js enforces zero hardcoding, zero secrets, zero extra
   for (const [subpath, label] of routesInClient) {
     assert.ok(source.includes(`'${subpath}'`), `client.js must call ${label}`);
   }
-  assert.equal(EXPECTED_CORE_ENDPOINTS.length, 9);
+  assert.equal(EXPECTED_CORE_ENDPOINTS.length, 10);
 
   // Cross-check backend src/ route registrations when web routes module is present
   const srcDir = join(PLUGIN_DIR, 'src');
@@ -685,7 +772,7 @@ test('yunxi-qq-core/client.js enforces zero hardcoding, zero secrets, zero extra
       .map((f) => readFileSync(join(srcDir, String(f)), 'utf8'))
       .join('\n');
     if (srcFiles.includes('/api/yunxi-qq-core')) {
-      for (const expectedSub of ['/status', '/reconnect', '/sessions', '/sessions/reset', '/schedules', '/overrides']) {
+      for (const expectedSub of ['/status', '/models', '/reconnect', '/sessions', '/sessions/reset', '/schedules', '/overrides']) {
         assert.ok(
           srcFiles.includes(expectedSub),
           `Backend src/ must register ${expectedSub} called by client.js`,

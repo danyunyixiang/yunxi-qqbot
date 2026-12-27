@@ -366,7 +366,7 @@ test('config & template contracts: 7 new hot keys, range clamping, and cordis.pa
     'bubbleDelayMinMs',
     'bubbleDelayMaxMs',
   ]
-  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 49)
+  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 52)
   for (const key of expectedNewKeys) {
     assert.ok(CORE_OVERRIDE_ALLOWLIST.includes(key), `Allowlist missing ${key}`)
     assert.ok(Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key), `DEFAULT_CONFIG missing ${key}`)

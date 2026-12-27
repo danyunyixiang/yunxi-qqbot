@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
     const API_BASE = '/api/yunxi-qq-core';
 
     const CORE_ALLOWED_KEYS = [
+      'provider', 'model', 'reasoningEffort',
       'ownerIds', 'ownerLabel', 'requireMention', 'replyToPrivate',
       'privateMode', 'privateAllow', 'groupMode', 'groupAllow',
       'directPrompt', 'groupPrompt',
@@ -176,6 +177,45 @@ window.__ModuleLoader__.load({
       return parts.join(' ');
     }
 
+    const KNOWN_REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+    const EFFORT_LABELS = {
+      '': '跟随默认 / 不指定',
+      off: '关闭思考 (off)',
+      minimal: '极低 (minimal)',
+      low: '低 (low)',
+      medium: '中 (medium)',
+      high: '高 (high)',
+      xhigh: '极高 (xhigh)',
+      max: '最高 (max)',
+    };
+
+    function effortLabel(val) {
+      const key = String(val == null ? '' : val).trim();
+      return Object.prototype.hasOwnProperty.call(EFFORT_LABELS, key) ? EFFORT_LABELS[key] : key;
+    }
+
+    function formatModelSummary(provider, model, reasoningEffort) {
+      const p = String(provider || '').trim();
+      const m = String(model || '').trim();
+      const e = String(reasoningEffort || '').trim();
+      const base = p && m ? (p + ' / ' + m) : '跟随 DSH 全局默认';
+      return e ? (base + ' · ' + e) : base;
+    }
+
+    function pickBestEffortForModel(modelObj, currentEffort) {
+      const cur = String(currentEffort || '').trim();
+      if (!modelObj || !Array.isArray(modelObj.reasoningEfforts)) return cur;
+      const supported = modelObj.reasoningEfforts;
+      if (supported.length === 0) return '';
+      if (!cur || supported.includes(cur)) return cur;
+      if (modelObj.defaultReasoningEffort && supported.includes(modelObj.defaultReasoningEffort)) {
+        return modelObj.defaultReasoningEffort;
+      }
+      if (supported.includes('medium')) return 'medium';
+      if (supported.includes('low')) return 'low';
+      return supported[0] || '';
+    }
+
     function scopeLabel(scope) {
       return scope === 'group' ? '群聊' : '私聊';
     }
@@ -327,6 +367,8 @@ window.__ModuleLoader__.load({
       const [scheduleLimits, setScheduleLimits] = useState(null);
       const [scheduleFilter, setScheduleFilter] = useState('all');
       const [overridesData, setOverridesData] = useState(null);
+      const [modelsData, setModelsData] = useState(null);
+      const [modelDraft, setModelDraft] = useState(null);
       const [draft, setDraft] = useState({});
       const [whitelistChanged, setWhitelistChanged] = useState(false);
       const [resetTitles, setResetTitles] = useState({});
@@ -338,11 +380,12 @@ window.__ModuleLoader__.load({
       const loadAll = useCallback(async (quiet) => {
         if (!quiet) setBusyKey('refresh');
         try {
-          const [st, sess, sched, ov] = await Promise.all([
+          const [st, sess, sched, ov, md] = await Promise.all([
             apiGet('/status'),
             apiGet('/sessions'),
             apiGet('/schedules'),
             apiGet('/overrides'),
+            apiGet('/models').catch(() => null),
           ]);
           setStatus(st);
           setSessions(Array.isArray(sess.sessions) ? sess.sessions : []);
@@ -350,6 +393,7 @@ window.__ModuleLoader__.load({
           setSchedules(Array.isArray(sched.schedules) ? sched.schedules : []);
           setScheduleLimits(sched.limits || null);
           setOverridesData(ov);
+          if (md && md.ok !== false) setModelsData(md);
           setLoading(false);
         } catch (err) {
           setLoading(false);
@@ -358,6 +402,20 @@ window.__ModuleLoader__.load({
           if (!quiet) setBusyKey('');
         }
       }, []);
+
+      const handleRefreshModels = async () => {
+        setBusyKey('refresh-models');
+        setFeedback(null);
+        try {
+          const md = await apiGet('/models');
+          setModelsData(md);
+          setFeedback({ tone: 'ok', text: '已刷新可用模型与思考强度列表。' });
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '刷新模型列表失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
 
       useEffect(() => {
         loadAll(true);
@@ -525,6 +583,150 @@ window.__ModuleLoader__.load({
       const consistency = (overridesData && overridesData.whitelistConsistency)
         || (status && status.whitelistConsistency)
         || null;
+
+      const providers = Array.isArray(modelsData && modelsData.providers) ? modelsData.providers : [];
+      const hostDefault = (modelsData && modelsData.hostDefault) || null;
+      const currentModel = {
+        provider: String((modelsData && modelsData.current && modelsData.current.provider) != null
+          ? modelsData.current.provider
+          : (values.provider || '')).trim(),
+        model: String((modelsData && modelsData.current && modelsData.current.model) != null
+          ? modelsData.current.model
+          : (values.model || '')).trim(),
+        reasoningEffort: String((modelsData && modelsData.current && modelsData.current.reasoningEffort) != null
+          ? modelsData.current.reasoningEffort
+          : (values.reasoningEffort || '')).trim(),
+      };
+      const selProvider = modelDraft ? modelDraft.provider : currentModel.provider;
+      const selModel = modelDraft ? modelDraft.model : currentModel.model;
+      const selEffort = modelDraft ? modelDraft.reasoningEffort : currentModel.reasoningEffort;
+      const isModelDirty = Boolean(
+        modelDraft && (
+          modelDraft.provider !== currentModel.provider ||
+          modelDraft.model !== currentModel.model ||
+          modelDraft.reasoningEffort !== currentModel.reasoningEffort
+        )
+      );
+      const ovMap = (overridesData && overridesData.overrides) || {};
+      const hasModelOverride = Object.prototype.hasOwnProperty.call(ovMap, 'provider')
+        || Object.prototype.hasOwnProperty.call(ovMap, 'model')
+        || Object.prototype.hasOwnProperty.call(ovMap, 'reasoningEffort');
+
+      const selectedProviderObj = providers.find((p) => p.id === selProvider) || null;
+      const providerModels = selectedProviderObj && Array.isArray(selectedProviderObj.models)
+        ? selectedProviderObj.models
+        : [];
+      const selectedModelObj = providerModels.find((m) => m.id === selModel) || null;
+
+      const hostFallbackModelObj = !selProvider && hostDefault && hostDefault.provider && hostDefault.model
+        ? ((providers.find((p) => p.id === hostDefault.provider) || {}).models || [])
+            .find((m) => m.id === hostDefault.model) || null
+        : null;
+      const knownEfforts = Array.isArray(modelsData && modelsData.knownReasoningEfforts) && modelsData.knownReasoningEfforts.length > 0
+        ? modelsData.knownReasoningEfforts
+        : KNOWN_REASONING_EFFORTS;
+      const effortSourceObj = selectedModelObj || hostFallbackModelObj;
+      const declaredEfforts = effortSourceObj && Array.isArray(effortSourceObj.reasoningEfforts)
+        ? effortSourceObj.reasoningEfforts
+        : null;
+      const effortOptions = declaredEfforts !== null ? declaredEfforts : knownEfforts;
+
+      const handleProviderChange = (nextProvider) => {
+        const pid = String(nextProvider || '').trim();
+        if (!pid) {
+          setModelDraft({ provider: '', model: '', reasoningEffort: selEffort });
+          return;
+        }
+        const prov = providers.find((p) => p.id === pid);
+        const list = prov && Array.isArray(prov.models) ? prov.models : [];
+        let nextModel = list.some((m) => m.id === selModel) ? selModel : (list[0] ? list[0].id : '');
+        const modelObj = list.find((m) => m.id === nextModel) || null;
+        const nextEffort = pickBestEffortForModel(modelObj, selEffort);
+        setModelDraft({ provider: pid, model: nextModel, reasoningEffort: nextEffort });
+      };
+
+      const handleModelChange = (nextModel) => {
+        const mid = String(nextModel || '').trim();
+        const modelObj = providerModels.find((m) => m.id === mid) || null;
+        const nextEffort = pickBestEffortForModel(modelObj, selEffort);
+        setModelDraft({ provider: selProvider, model: mid, reasoningEffort: nextEffort });
+      };
+
+      const handleEffortChange = (nextEffort) => {
+        setModelDraft({
+          provider: selProvider,
+          model: selModel,
+          reasoningEffort: String(nextEffort || '').trim(),
+        });
+      };
+
+      const handleSaveModelDefaults = async () => {
+        if ((selProvider && !selModel) || (!selProvider && selModel)) {
+          setFeedback({ tone: 'warn', text: '服务商与模型必须同时指定，或同时留空以跟随 DSH 全局默认。' });
+          return;
+        }
+        setBusyKey('save-model');
+        setFeedback(null);
+        try {
+          const patch = {
+            provider: selProvider,
+            model: selModel,
+            reasoningEffort: selEffort,
+          };
+          const res = await apiPost('/overrides', { patch });
+          setOverridesData((prev) => Object.assign({}, prev || {}, {
+            values: res.values || values,
+            overrides: res.overrides || (prev && prev.overrides) || {},
+            file: res.file || (prev && prev.file) || '',
+            whitelistConsistency: res.whitelistConsistency || consistency,
+          }));
+          setModelDraft(null);
+          const summary = formatModelSummary(selProvider, selModel, selEffort);
+          setFeedback({
+            tone: 'ok',
+            text: '默认模型与思考强度已保存（' + summary + '），原子落盘并即时生效；新建会话或执行 /reset 后将使用新配置。',
+          });
+          Promise.all([
+            apiGet('/models').then((md) => { if (md && md.ok !== false) setModelsData(md); }),
+            apiGet('/status').then((st) => setStatus(st)),
+          ]).catch(() => {});
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '保存默认模型失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
+
+      const handleResetModelDefaults = async () => {
+        setBusyKey('reset-model');
+        setFeedback(null);
+        try {
+          const res = await apiPost('/overrides', {
+            patch: { provider: null, model: null, reasoningEffort: null },
+          });
+          setOverridesData((prev) => Object.assign({}, prev || {}, {
+            values: res.values || values,
+            overrides: res.overrides || (prev && prev.overrides) || {},
+            file: res.file || (prev && prev.file) || '',
+            whitelistConsistency: res.whitelistConsistency || consistency,
+          }));
+          setModelDraft(null);
+          const nextVals = res.values || {};
+          const summary = formatModelSummary(nextVals.provider, nextVals.model, nextVals.reasoningEffort);
+          setFeedback({
+            tone: 'ok',
+            text: '已恢复冷配置默认模型与思考强度（' + summary + '），新建会话或 /reset 后生效。',
+          });
+          Promise.all([
+            apiGet('/models').then((md) => { if (md && md.ok !== false) setModelsData(md); }),
+            apiGet('/status').then((st) => setStatus(st)),
+          ]).catch(() => {});
+        } catch (err) {
+          setFeedback({ tone: 'err', text: '恢复默认模型失败：' + String(err.message || err) });
+        } finally {
+          setBusyKey('');
+        }
+      };
 
       const getFieldVal = (key, fallback) => {
         if (Object.prototype.hasOwnProperty.call(draft, key)) return draft[key];
@@ -736,6 +938,112 @@ window.__ModuleLoader__.load({
         /* 2. Hard-wall Consistency Banner */
         h(HardWallBanner, { consistency, whitelistChanged }),
 
+        /* 2.5 Default Model & Reasoning Effort Selector */
+        h('div', { className: 'yqc-card', 'data-section': 'model-defaults' },
+          h('div', { className: 'yqc-card-head' },
+            h('div', { className: 'yqc-title' },
+              h('span', null, '默认模型与思考强度'),
+              h('span', { className: 'yqc-badge yqc-badge-accent yqc-mono' },
+                formatModelSummary(currentModel.provider, currentModel.model, currentModel.reasoningEffort)),
+              hasModelOverride
+                ? h('span', { className: 'yqc-badge yqc-badge-ok' }, '热配置覆盖')
+                : h('span', { className: 'yqc-badge' }, '冷配置默认'),
+              isModelDirty
+                ? h('span', { className: 'yqc-badge yqc-badge-warn' }, '未保存')
+                : null),
+            h('div', { className: 'yqc-row' },
+              h('button', {
+                type: 'button',
+                className: 'yqc-btn yqc-btn-sm',
+                disabled: busyKey === 'refresh-models',
+                onClick: handleRefreshModels,
+              }, busyKey === 'refresh-models' ? '刷新中...' : '刷新模型列表'))),
+          h('p', { className: 'yqc-hint' },
+            '用于新建会话与执行 /reset 重置会话时的默认模型和思考强度（保存后立即持久化生效；已有在线会话点击下方「一键 /reset」或在 QQ 发送 /reset 即可切换）。',
+            hostDefault && hostDefault.provider && hostDefault.model
+              ? ' 当前 DSH 全局默认：' + formatModelSummary(hostDefault.provider, hostDefault.model, hostDefault.reasoningEffort) + '。'
+              : ''),
+          h('div', { className: 'yqc-grid3' },
+            h('label', { className: 'yqc-field' },
+              h('span', { className: 'yqc-label' }, '服务商 (provider)'),
+              h('select', {
+                className: 'yqc-select',
+                'data-field': 'default-provider',
+                value: selProvider,
+                onChange: (e) => handleProviderChange(e.target.value),
+              },
+                h('option', { value: '' },
+                  hostDefault && hostDefault.provider && hostDefault.model
+                    ? '跟随 DSH 全局默认 (' + hostDefault.provider + ')'
+                    : '跟随 DSH 全局默认'),
+                providers.map((p) => h('option', { key: p.id, value: p.id },
+                  p.displayName && p.displayName !== p.id ? (p.displayName + ' (' + p.id + ')') : p.id)),
+                selProvider && !providers.some((p) => p.id === selProvider)
+                  ? h('option', { value: selProvider }, selProvider + '（当前配置）')
+                  : null)),
+            h('label', { className: 'yqc-field' },
+              h('span', { className: 'yqc-label' }, '默认模型 (model)'),
+              h('select', {
+                className: 'yqc-select',
+                'data-field': 'default-model',
+                disabled: !selProvider,
+                value: selProvider ? selModel : '',
+                onChange: (e) => handleModelChange(e.target.value),
+              },
+                !selProvider
+                  ? h('option', { value: '' },
+                      hostDefault && hostDefault.model
+                        ? '跟随 DSH 全局默认 (' + hostDefault.model + ')'
+                        : '跟随 DSH 全局默认')
+                  : [
+                      providerModels.length === 0 && !selModel
+                        ? h('option', { key: '__empty', value: '' }, '该服务商暂无可用模型')
+                        : null,
+                      providerModels.map((m) => h('option', { key: m.id, value: m.id },
+                        m.name && m.name !== m.id ? (m.name + ' (' + m.id + ')') : m.id)),
+                      selModel && !providerModels.some((m) => m.id === selModel)
+                        ? h('option', { key: '__custom', value: selModel }, selModel + '（当前配置）')
+                        : null,
+                    ])),
+            h('label', { className: 'yqc-field' },
+              h('span', { className: 'yqc-label' }, '思考强度 (reasoningEffort)'),
+              h('select', {
+                className: 'yqc-select',
+                'data-field': 'default-reasoning-effort',
+                value: selEffort,
+                onChange: (e) => handleEffortChange(e.target.value),
+              },
+                h('option', { value: '' }, effortLabel('')),
+                effortOptions.map((ef) => h('option', { key: ef, value: ef }, effortLabel(ef))),
+                selEffort && !effortOptions.includes(selEffort)
+                  ? h('option', { value: selEffort }, effortLabel(selEffort) + '（当前配置）')
+                  : null))),
+          declaredEfforts !== null && declaredEfforts.length === 0
+            ? h('p', { className: 'yqc-hint' }, '提示：所选模型未声明思考强度档位，建议保持「跟随默认 / 不指定」。')
+            : null,
+          h('div', { className: 'yqc-row' },
+            h('button', {
+              type: 'button',
+              className: 'yqc-btn yqc-btn-primary',
+              disabled: busyKey === 'save-model' || !isModelDirty,
+              onClick: handleSaveModelDefaults,
+            }, busyKey === 'save-model' ? '保存中...' : '保存默认模型'),
+            isModelDirty
+              ? h('button', {
+                  type: 'button',
+                  className: 'yqc-btn',
+                  onClick: () => setModelDraft(null),
+                }, '放弃修改')
+              : null,
+            hasModelOverride
+              ? h('button', {
+                  type: 'button',
+                  className: 'yqc-btn',
+                  disabled: busyKey === 'reset-model',
+                  onClick: handleResetModelDefaults,
+                }, busyKey === 'reset-model' ? '恢复中...' : '恢复冷配置默认')
+              : null)),
+
         /* 3. Active Sessions List + One-Click /reset */
         h('div', { className: 'yqc-card', 'data-section': 'sessions' },
           h('div', { className: 'yqc-card-head' },
@@ -776,6 +1084,10 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'yqc-row' },
                       h('span', { className: 'yqc-hint yqc-mono', title: String(s.sessionId || '') },
                         'sessionId: ' + (s.sessionId ? String(s.sessionId).slice(0, 24) : '未创建')),
+                      s.provider && s.model
+                        ? h('span', { className: 'yqc-hint yqc-mono' },
+                            '模型: ' + s.provider + '/' + s.model + (s.reasoningEffort ? ' (' + s.reasoningEffort + ')' : ''))
+                        : null,
                       h('span', { className: 'yqc-hint' }, '轮次: ' + String(s.turns || 0)),
                       s.promptTokens
                         ? h('span', { className: 'yqc-hint' },
@@ -990,7 +1302,7 @@ window.__ModuleLoader__.load({
                       : null);
                 }))),
 
-        /* 5. Hot-Tuning Settings Form (strict 49-key whitelist) */
+        /* 5. Hot-Tuning Settings Form (strict 52-key whitelist) */
         h('div', { className: 'yqc-card', 'data-section': 'hot-overrides' },
           h('div', { className: 'yqc-card-head' },
             h('div', { className: 'yqc-title' },
@@ -1002,7 +1314,7 @@ window.__ModuleLoader__.load({
               ? h('span', { className: 'yqc-hint yqc-mono' }, String(overridesData.file))
               : null),
           h('p', { className: 'yqc-hint' },
-            '仅暴露热调参白名单字段，严禁写入 Token、WS 地址、本机路径或模型冷架构参数。'),
+            '仅暴露热调参白名单字段，严禁写入 Token、WS 地址、本机路径或预设等冷架构参数。'),
 
           h('div', { className: 'yqc-subtitle' }, '白名单与权限'),
           h('div', { className: 'yqc-grid2' },

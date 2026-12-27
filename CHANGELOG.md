@@ -2,6 +2,17 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.2.2] - 2026-12-27
+
+为 `yunxi-qq-core` 设置页控制台新增默认模型与思考强度热切换能力，并扩展热配置白名单至 52 键（`provider` / `model` / `reasoningEffort` 四端同步），新建与 `/reset` 重置会话立即生效。
+
+### 新增
+
+- **控制台默认模型与思考强度热切换（`yunxi-qq-core`）**
+  - 四端热配置白名单同步新增 `provider`、`model`、`reasoningEffort`（`49 → 52` 键，顺序严格一致：`config.js`、`client.js`、`scripts/capture.ps1` 与私有仓 `qq-core.overrides.json.tmpl`）；保留 `preset`、凭据、地址与本地路径于严格禁写列表。
+  - 新增受 `connection.requestRejection` 保护的 `GET /api/yunxi-qq-core/models` 接口：优先实时查询宿主 `ctx.llm`（`listProviders` / `listModels` / `resolveModelInfo`），依次降级回退 `ctx.modelCatalog` 与活动 Profile 的 `cordis.patch.yml`，返回服务商、模型、各模型支持的 `reasoningEfforts` 及宿主 `agentDefaultModel` 信息。
+  - `设置 → QQ 通道` 新增「默认模型与思考强度」独立卡片（服务商 / 模型 / 思考强度三级联动、切换模型自动对齐支持档位、支持「跟随 DSH 全局默认」与「恢复冷配置默认」），保存后原子落盘并即时生效于后续新建与 `/reset` 重置会话；活跃会话账本与 `/status` 同步展示当前模型与思考强度。
+
 ## [1.2.1] - 2026-12-20
 
 修正 `v1.2.0` 行级增量防抖与 DSH 宿主 `<system-reminder>` 覆盖替换语义冲突的问题，改为「置顶记忆进系统提示词 + 动态完整快照冷却节流」分层架构，并补齐 `dsh-mneme` `sleep` 模式的硬墙分桶隔离（对应 `dsh-mneme` Fork `0.18.1-qq.20261220.2`）。

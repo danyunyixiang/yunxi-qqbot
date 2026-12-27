@@ -4,10 +4,13 @@ import Schema from '@deepseek-ai/schemastery'
 import { readJsonSafeSync, writeJsonAtomicSync } from './atomic-fs.js'
 
 /**
- * Exact 49-key hot override whitelist synchronized with scripts/capture.ps1
+ * Exact 52-key hot override whitelist synchronized with scripts/capture.ps1
  * and yunxi-qqbot-private/overrides/qq-core.overrides.json.tmpl.
  */
 export const CORE_OVERRIDE_ALLOWLIST = Object.freeze([
+  'provider',
+  'model',
+  'reasoningEffort',
   'ownerIds',
   'ownerLabel',
   'requireMention',
@@ -79,13 +82,20 @@ export const CORE_FORBIDDEN_KEYS = Object.freeze([
   'taggerPythonPath',
   'taggerScriptPath',
   'validatorScriptPath',
-  'provider',
-  'model',
   'preset',
   'cwd',
-  'reasoningEffort',
   'reconnectMs',
   'isolateByPeer',
+])
+
+export const KNOWN_REASONING_EFFORTS = Object.freeze([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
 ])
 
 const FORBIDDEN_SET = new Set(CORE_FORBIDDEN_KEYS.map((k) => k.toLowerCase()))
@@ -298,6 +308,10 @@ function clampInt(value, fallback, min, max) {
 
 export function normalizeConfig(raw = {}) {
   const merged = { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) }
+  merged.provider = String(merged.provider ?? '').trim()
+  merged.model = String(merged.model ?? '').trim()
+  merged.reasoningEffort = String(merged.reasoningEffort ?? '').trim()
+  merged.preset = String(merged.preset ?? '').trim()
   merged.ownerIds = listOf(merged.ownerIds)
   merged.privateAllow = listOf(merged.privateAllow)
   merged.groupAllow = listOf(merged.groupAllow)
@@ -325,7 +339,7 @@ export function overridesFilePath(config) {
 }
 
 /**
- * Strictly validates and filters override candidates against the 49-key whitelist.
+ * Strictly validates and filters override candidates against the 52-key whitelist.
  * Never allows any forbidden key through.
  */
 export function filterOverridePatch(input) {
@@ -427,6 +441,20 @@ function normalizeOverrideValue(key, value) {
       return Math.min(max, Math.max(min, Math.round(n)))
     }
     return n
+  }
+  if (key === 'provider' || key === 'model') {
+    const s = String(value ?? '').trim()
+    if (/[\r\n]/.test(s)) {
+      throw new Error(`Invalid multiline value for "${key}"`)
+    }
+    return s
+  }
+  if (key === 'reasoningEffort') {
+    const s = String(value ?? '').trim()
+    if (s && !/^[a-z0-9_-]{1,32}$/i.test(s)) {
+      throw new Error(`Invalid reasoningEffort "${s}"`)
+    }
+    return s
   }
   if (key === 'privateMode' || key === 'groupMode') {
     const s = String(value).trim()
@@ -570,6 +598,244 @@ function normalizeConfiguredWorkspaceEntry(entry, workspaceRoot) {
   return raw
 }
 
+function unquoteYamlScalar(raw) {
+  let s = String(raw ?? '').trim()
+  if (!s) return ''
+  if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith('"') && s.endsWith('"'))) {
+    s = s.slice(1, -1)
+  } else {
+    s = s.replace(/\s+#.*$/, '').trim()
+  }
+  return s
+}
+
+/**
+ * Resolves the active DSH profile `cordis.patch.yml` path if readable on disk.
+ */
+export function resolveProfilePatchPath({ config = null, ctx = null, profilePatchPath = '' } = {}) {
+  const candidates = []
+  if (profilePatchPath) candidates.push(profilePatchPath)
+  if (config?.profilePatchPath) candidates.push(String(config.profilePatchPath))
+  if (process.env.DSH_PROFILE_DIR) {
+    candidates.push(join(process.env.DSH_PROFILE_DIR, 'cordis.patch.yml'))
+  }
+  try {
+    const docPath = ctx?.reflect?.get?.('settings')?.documentPath
+    if (typeof docPath === 'string' && docPath) candidates.push(docPath)
+  } catch {
+    // Ignore
+  }
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return ''
+}
+
+/**
+ * Extracts `agent-default-model` and `llm-pi-ai` provider/model/reasoningEfforts definitions
+ * from a DSH profile `cordis.patch.yml` file. Deterministic zero-dependency parser used as
+ * fallback/enrichment when host `llm` or `modelCatalog` services omit effort metadata.
+ */
+export function parseLlmCatalogFromYaml(yamlText) {
+  const lines = String(yamlText ?? '').split(/\r?\n/)
+  const providers = []
+  let hostDefault = null
+
+  let section = null
+  let inProviders = false
+  let providersIndent = -1
+  let providerKeyIndent = -1
+  let currentProvider = null
+  let inModels = false
+  let modelsIndent = -1
+  let modelItemIndent = -1
+  let currentModel = null
+  let inEfforts = false
+  let effortsIndent = -1
+
+  const resetLlmState = () => {
+    inProviders = false
+    providersIndent = -1
+    providerKeyIndent = -1
+    currentProvider = null
+    inModels = false
+    modelsIndent = -1
+    modelItemIndent = -1
+    currentModel = null
+    inEfforts = false
+    effortsIndent = -1
+  }
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const indent = rawLine.length - rawLine.trimStart().length
+
+    // Top-level YAML list entry: `- id: ...` or `- insert:`
+    if (indent === 0 && trimmed.startsWith('-')) {
+      resetLlmState()
+      const idMatch = /^-\s+id\s*:\s*(.+)$/.exec(trimmed)
+      const blockId = idMatch ? unquoteYamlScalar(idMatch[1]) : ''
+      if (blockId === 'agent-default-model') {
+        section = 'agent-default-model'
+        hostDefault = { provider: '', model: '', reasoningEffort: '' }
+      } else if (blockId === 'llm-pi-ai') {
+        section = 'llm-pi-ai'
+      } else {
+        section = null
+      }
+      continue
+    }
+
+    if (section === 'agent-default-model' && hostDefault) {
+      const kv = /^(provider|model|reasoningEffort)\s*:\s*(.+)$/.exec(trimmed)
+      if (kv) {
+        const val = unquoteYamlScalar(kv[2])
+        if (val !== 'null' && val !== '~') {
+          hostDefault[kv[1]] = val
+        }
+      }
+      continue
+    }
+
+    if (section !== 'llm-pi-ai') continue
+
+    if (!inProviders) {
+      if (/^providers\s*:\s*$/.test(trimmed)) {
+        inProviders = true
+        providersIndent = indent
+      }
+      continue
+    }
+
+    if (indent <= providersIndent) {
+      resetLlmState()
+      continue
+    }
+
+    // Check if leaving reasoningEfforts map
+    if (inEfforts && indent <= effortsIndent) {
+      inEfforts = false
+      effortsIndent = -1
+    }
+
+    // Check if leaving models list
+    if (inModels && indent <= modelsIndent && !trimmed.startsWith('-')) {
+      inModels = false
+      modelsIndent = -1
+      modelItemIndent = -1
+      currentModel = null
+      inEfforts = false
+      effortsIndent = -1
+    }
+
+    // Detect provider key directly under `providers:`
+    if (!inModels && (providerKeyIndent === -1 || indent === providerKeyIndent)) {
+      const provMatch = /^(['"]?[A-Za-z0-9._-]+['"]?)\s*:\s*$/.exec(trimmed)
+      if (provMatch) {
+        providerKeyIndent = indent
+        const pid = unquoteYamlScalar(provMatch[1])
+        currentProvider = { id: pid, displayName: pid, models: [] }
+        providers.push(currentProvider)
+        continue
+      }
+    }
+
+    if (!currentProvider || indent <= providerKeyIndent) continue
+
+    // Inside a provider, outside `models:`
+    if (!inModels) {
+      const dispMatch = /^displayName\s*:\s*(.+)$/.exec(trimmed)
+      if (dispMatch) {
+        const dn = unquoteYamlScalar(dispMatch[1])
+        if (dn) currentProvider.displayName = dn
+        continue
+      }
+      if (/^models\s*:\s*$/.test(trimmed)) {
+        inModels = true
+        modelsIndent = indent
+        modelItemIndent = -1
+        currentModel = null
+        inEfforts = false
+        effortsIndent = -1
+        continue
+      }
+      continue
+    }
+
+    // Inside `models:` list
+    if (trimmed.startsWith('- ') || trimmed === '-') {
+      if (modelItemIndent === -1) {
+        modelItemIndent = indent
+      }
+      if (indent === modelItemIndent) {
+        inEfforts = false
+        effortsIndent = -1
+        currentModel = { id: '', name: '', reasoningEfforts: null }
+        currentProvider.models.push(currentModel)
+        const inlineKv = /^-\s+([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(trimmed)
+        if (inlineKv) {
+          const k = inlineKv[1]
+          const v = unquoteYamlScalar(inlineKv[2])
+          if (k === 'id') currentModel.id = v
+          else if (k === 'name') currentModel.name = v
+        }
+      }
+      continue
+    }
+
+    if (!currentModel || indent <= modelItemIndent) continue
+
+    if (inEfforts) {
+      const effMatch = /^(['"]?[A-Za-z0-9_-]+['"]?)\s*:/.exec(trimmed)
+      if (effMatch) {
+        const effId = unquoteYamlScalar(effMatch[1])
+        if (effId && !currentModel.reasoningEfforts.includes(effId)) {
+          currentModel.reasoningEfforts.push(effId)
+        }
+      }
+      continue
+    }
+
+    if (/^reasoningEfforts\s*:\s*$/.test(trimmed)) {
+      inEfforts = true
+      effortsIndent = indent
+      currentModel.reasoningEfforts = []
+      continue
+    }
+
+    const fieldMatch = /^(id|name)\s*:\s*(.+)$/.exec(trimmed)
+    if (fieldMatch) {
+      const val = unquoteYamlScalar(fieldMatch[2])
+      if (fieldMatch[1] === 'id') currentModel.id = val
+      else if (fieldMatch[1] === 'name') currentModel.name = val
+    }
+  }
+
+  const cleanProviders = providers
+    .map((p) => ({
+      id: p.id,
+      displayName: p.displayName || p.id,
+      models: p.models
+        .filter((m) => m.id)
+        .map((m) => ({
+          id: m.id,
+          name: m.name || m.id,
+          reasoningEfforts: Array.isArray(m.reasoningEfforts) ? m.reasoningEfforts : null,
+        })),
+    }))
+    .filter((p) => p.id)
+
+  const cleanDefault =
+    hostDefault && (hostDefault.provider || hostDefault.model || hostDefault.reasoningEffort)
+      ? hostDefault
+      : null
+
+  return { providers: cleanProviders, hostDefault: cleanDefault }
+}
+
 /**
  * Checks whether current hot privateAllow/groupAllow matches dsh-mneme's
  * cold-layer scopeHardWallWorkspaces so the Settings Console can warn when
@@ -607,25 +873,12 @@ export function checkWhitelistConsistency({ config, ctx = null, profilePatchPath
 
   // 3) Read active profile cordis.patch.yml
   if (configuredWorkspaces === null) {
-    const candidates = []
-    if (profilePatchPath) candidates.push(profilePatchPath)
-    if (config?.profilePatchPath) candidates.push(String(config.profilePatchPath))
-    if (process.env.DSH_PROFILE_DIR) {
-      candidates.push(join(process.env.DSH_PROFILE_DIR, 'cordis.patch.yml'))
-    }
-    try {
-      const docPath = ctx?.reflect?.get?.('settings')?.documentPath
-      if (typeof docPath === 'string' && docPath) candidates.push(docPath)
-    } catch {
-      // Ignore
-    }
-    for (const candidate of candidates) {
-      if (!candidate || !existsSync(candidate)) continue
+    const candidate = resolveProfilePatchPath({ config, ctx, profilePatchPath })
+    if (candidate) {
       try {
         const parsed = parseMnemeHardWallFromYaml(readFileSync(candidate, 'utf8'))
         if (parsed !== null) {
           configuredWorkspaces = parsed
-          break
         }
       } catch {
         // Ignore read error

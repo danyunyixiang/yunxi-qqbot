@@ -79,11 +79,12 @@
 
 ## 设置页控制台与安全围栏
 
-前端 `client.js` 注册至 DSH 原生 **设置 → QQ 通道**（外层包裹 React `ErrorBoundary`，后端调用 `settings.configure({ auto: false }, ctx.fiber)` 关闭重复自动表单）。控制台提供 WS 在线态监控、活跃会话一览与一键 `/reset`、定时任务增删改查及彻底清除、42 项严格白名单热参数调整，以及**白名单与 `dsh-mneme` `scopeHardWallWorkspaces` 硬墙一致性提示**。
+前端 `client.js` 注册至 DSH 原生 **设置 → QQ 通道**（外层包裹 React `ErrorBoundary`，后端调用 `settings.configure({ auto: false }, ctx.fiber)` 关闭重复自动表单）。控制台提供 WS 在线态监控、**默认模型与思考强度切换**（实时拉取宿主可用服务商/模型及支持的 `reasoningEfforts`，原子持久化至 `state/qq-core.overrides.json`，新建与 `/reset` 重置会话立即生效）、活跃会话一览与一键 `/reset`、定时任务增删改查及彻底清除、52 项严格白名单热参数调整，以及**白名单与 `dsh-mneme` `scopeHardWallWorkspaces` 硬墙一致性提示**。
 
-所有后端接口均挂载在 DSH 原生 `webServer` 下，逐路由校验 `connection.requestRejection(req)`，所有写接口额外强校验同源（`Origin`/`Host`/`Sec-Fetch-Site`）与 ≤ 1 MiB 请求体上限，并拒绝一切禁止字段（如 `accessToken`、`wsUrl`、`selfId`、本地路径、`provider`/`model`/`preset`）：
+所有后端接口均挂载在 DSH 原生 `webServer` 下，逐路由校验 `connection.requestRejection(req)`，所有写接口额外强校验同源（`Origin`/`Host`/`Sec-Fetch-Site`）与 ≤ 1 MiB 请求体上限，并拒绝一切禁止字段（如 `accessToken`、`wsUrl`、`selfId`、本地路径、`preset`）：
 
 - `GET /api/yunxi-qq-core/status`
+- `GET /api/yunxi-qq-core/models`
 - `GET /api/yunxi-qq-core/sessions` / `POST /api/yunxi-qq-core/sessions/reset`
 - `GET /api/yunxi-qq-core/schedules` / `POST /api/yunxi-qq-core/schedules` / `DELETE /api/yunxi-qq-core/schedules/:id`（支持 `?purge=1`）
 - `GET /api/yunxi-qq-core/overrides` / `POST /api/yunxi-qq-core/overrides`

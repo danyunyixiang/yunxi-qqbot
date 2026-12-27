@@ -362,10 +362,18 @@ export function createInbound({
     if (cmd === '/status') {
       const existing = manager.findByPeer(scope, peerId)
       const activeSchedules = schedules ? schedules.list({ scope, peerId, includeInactive: false }).length : 0
+      const defProvider = String(config.provider ?? '').trim()
+      const defModel = String(config.model ?? '').trim()
+      const defEffort = String(config.reasoningEffort ?? '').trim()
+      const modelLabel =
+        defProvider && defModel
+          ? `${defProvider}/${defModel}${defEffort ? ` (${defEffort})` : ''}`
+          : `跟随 DSH 全局默认${defEffort ? ` (${defEffort})` : ''}`
       const lines = [
         `会话：${label}`,
         `连接：${adapter?.connected ? '在线' : '离线'}`,
         `状态：${existing ? (existing.busy > 0 ? '处理中' : '空闲') : '未激活'}`,
+        `默认模型：${modelLabel}`,
         `Session：${existing?.sessionId || '(尚未创建)'}`,
         `本会话定时任务：${activeSchedules} 个`,
       ]

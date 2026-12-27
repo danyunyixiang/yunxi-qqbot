@@ -207,6 +207,9 @@ export class SessionManager {
         lastActive: null,
         promptTokens: 0,
         contextWindow: 0,
+        provider: '',
+        model: '',
+        reasoningEffort: '',
         active: false,
       })
     }
@@ -227,6 +230,9 @@ export class SessionManager {
         lastActive: rec.lastActive ?? null,
         promptTokens: Number(rec.promptTokens ?? 0),
         contextWindow: Number(rec.contextWindow ?? 0),
+        provider: String(rec.provider ?? ''),
+        model: String(rec.model ?? ''),
+        reasoningEffort: String(rec.reasoningEffort ?? ''),
         active: true,
       })
     }
@@ -413,6 +419,9 @@ export class SessionManager {
       lastMessageAt: null,
       promptTokens: 0,
       contextWindow: 0,
+      provider: String(attached.agentOptions?.provider ?? ''),
+      model: String(attached.agentOptions?.model ?? ''),
+      reasoningEffort: String(attached.agentOptions?.reasoningEffort ?? ''),
       turnSends: 0,
       lastSend: null,
       proactiveTurnAt: 0,
@@ -474,7 +483,7 @@ export class SessionManager {
     try {
       const live = this.agents?.get?.(sessionId)
       if (live && typeof live.followup === 'function') {
-        return { agent: live, dispose: null, owned: false, cwd, sessionId, created: false }
+        return { agent: live, dispose: null, owned: false, cwd, sessionId, created: false, agentOptions }
       }
     } catch {
       // Fall through
@@ -497,6 +506,7 @@ export class SessionManager {
             cwd,
             sessionId,
             created: false,
+            agentOptions,
           }
         }
       } catch (err) {
@@ -516,6 +526,7 @@ export class SessionManager {
                 cwd,
                 sessionId,
                 created: false,
+                agentOptions,
               }
             }
           } catch {
@@ -547,6 +558,7 @@ export class SessionManager {
         cwd: workdir || null,
         sessionId,
         created: true,
+        agentOptions,
       }
     } catch (err) {
       if (typeof this.agents?.resume === 'function') {
@@ -565,6 +577,7 @@ export class SessionManager {
             cwd: cwd ?? null,
             sessionId,
             created: false,
+            agentOptions,
           }
         }
       }
@@ -581,6 +594,7 @@ export class SessionManager {
         cwd: workdir || null,
         sessionId: freshId,
         created: true,
+        agentOptions,
       }
     }
   }

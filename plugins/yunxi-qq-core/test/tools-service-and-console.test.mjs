@@ -11,6 +11,7 @@ import {
   CORE_FORBIDDEN_KEYS,
   CORE_OVERRIDE_ALLOWLIST,
   DEFAULT_CONFIG,
+  parseLlmCatalogFromYaml,
   parseMnemeHardWallFromYaml,
 } from '../src/config.js'
 import { apply } from '../src/index.js'
@@ -231,7 +232,7 @@ test('8 streamlined tools exact contract (zero legacy tools), yunxiQq service AP
   }
 })
 
-test('Web Console API: webServer disposer contract, connection.requestRejection, sameOrigin, 1 MiB body limit, 49-key whitelist, forbidden key rejection, whitelist consistency', async () => {
+test('Web Console API: webServer disposer contract, connection.requestRejection, sameOrigin, 1 MiB body limit, 52-key whitelist, forbidden key rejection, whitelist consistency', async () => {
   const dir = makeTempDir()
   try {
     const ctx = new Context()
@@ -348,7 +349,7 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
     assert.equal(hugeRes.statusCode, 413)
 
     // 6) Forbidden override keys strictly rejected with HTTP 400!
-    for (const forbiddenKey of ['accessToken', 'wsUrl', 'selfId', 'runtimeRoot', 'workspaceRoot', 'provider', 'model', 'preset', 'fishApiKey']) {
+    for (const forbiddenKey of ['accessToken', 'wsUrl', 'selfId', 'runtimeRoot', 'workspaceRoot', 'preset', 'cwd', 'reconnectMs', 'isolateByPeer', 'fishApiKey']) {
       const badRes = await callApi({
         method: 'POST',
         url: '/api/yunxi-qq-core/overrides',
@@ -360,7 +361,7 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
     }
 
     // 7) Valid whitelisted override persists atomically and flags whitelistConsistency mismatch!
-    assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 49)
+    assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 52)
     const saveRes = await callApi({
       method: 'POST',
       url: '/api/yunxi-qq-core/overrides',
@@ -459,8 +460,8 @@ test('Web Console API: webServer disposer contract, connection.requestRejection,
   }
 })
 
-test('Config contract: 49-key allowlist has zero overlap with forbidden keys and matches DEFAULT_CONFIG', () => {
-  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 49)
+test('Config contract: 52-key allowlist has zero overlap with forbidden keys and matches DEFAULT_CONFIG', () => {
+  assert.equal(CORE_OVERRIDE_ALLOWLIST.length, 52)
   const forbiddenLower = new Set(CORE_FORBIDDEN_KEYS.map((k) => k.toLowerCase()))
   for (const key of CORE_OVERRIDE_ALLOWLIST) {
     assert.equal(forbiddenLower.has(key.toLowerCase()), false, `Allowlist key ${key} must not be forbidden`)
@@ -471,6 +472,341 @@ test('Config contract: 49-key allowlist has zero overlap with forbidden keys and
     config: { privateAllow: ['10001'], groupAllow: ['20001'], mnemeHardWallWorkspaces: ['私聊_10001', '群_20001'] },
   })
   assert.equal(consistency.consistent, true)
+})
+
+test('Default model & reasoningEffort: GET /models catalog, POST /overrides validation & persistence, /reset uses updated defaults across restarts', async () => {
+  const dir = makeTempDir()
+  try {
+    const mockPatchPath = join(dir, 'cordis.patch.yml')
+    writeFileSync(
+      mockPatchPath,
+      [
+        '- id: agent-default-model',
+        '  config:',
+        '    provider: demo-ai',
+        '    model: demo-hydrogen',
+        '    reasoningEffort: medium',
+        '- id: llm-pi-ai',
+        "  name: '@deepseek-ai/dsh-llm-pi-ai'",
+        '  config:',
+        '    providers:',
+        '      legacy-gw:',
+        '        displayName: Legacy Gateway',
+        '        models:',
+        '          - id: flash-v1',
+        '            name: Flash V1',
+        '            input:',
+        '              - text',
+        '              - image',
+        '            reasoningEfforts:',
+        '              off: null',
+        '              low: low',
+        '              high: high',
+        '      demo-ai:',
+        '        displayName: Demo AI Proxy',
+        '        models:',
+        '          - id: demo-hydrogen',
+        '            name: Demo Hydrogen',
+        '            input:',
+        '              - text',
+        '              - image',
+        '            reasoningEfforts:',
+        '              off: null',
+        '              low: low',
+        '              medium: medium',
+        '              high: high',
+        '          - id: demo-tts',
+        '            name: Demo TTS',
+      ].join('\n'),
+      'utf8',
+    )
+
+    // 1) Pure YAML parser accurately extracts hostDefault, providers, models, and reasoningEfforts
+    const parsedYaml = parseLlmCatalogFromYaml(readFileSync(mockPatchPath, 'utf8'))
+    assert.deepEqual(parsedYaml.hostDefault, {
+      provider: 'demo-ai',
+      model: 'demo-hydrogen',
+      reasoningEffort: 'medium',
+    })
+    assert.equal(parsedYaml.providers.length, 2)
+    assert.equal(parsedYaml.providers[0].id, 'legacy-gw')
+    assert.deepEqual(parsedYaml.providers[0].models[0].reasoningEfforts, ['off', 'low', 'high'])
+    assert.equal(parsedYaml.providers[1].id, 'demo-ai')
+    assert.equal(parsedYaml.providers[1].displayName, 'Demo AI Proxy')
+    assert.deepEqual(parsedYaml.providers[1].models[0], {
+      id: 'demo-hydrogen',
+      name: 'Demo Hydrogen',
+      reasoningEfforts: ['off', 'low', 'medium', 'high'],
+    })
+    assert.deepEqual(parsedYaml.providers[1].models[1], {
+      id: 'demo-tts',
+      name: 'Demo TTS',
+      reasoningEfforts: null,
+    })
+
+    // 2) Wire full plugin with mock host llm, agentDefaultModel, webServer, connection, and agents
+    const ctx = new Context()
+    let registeredRoute = null
+    let rejectStatus = undefined
+    const createCalls = []
+    const fakeAdapter = new EventEmitter()
+    fakeAdapter.connected = true
+    fakeAdapter.telemetry = { connected: true, wsUrl: 'ws://127.0.0.1:3001', connectedSince: Date.now(), lastDisconnectAt: null, lastError: '', reconnectAttempts: 0 }
+    fakeAdapter.start = () => {}
+    fakeAdapter.stop = () => {}
+    fakeAdapter.reconnect = () => {}
+    fakeAdapter.sendText = async () => ({ messageId: 1 })
+    fakeAdapter.setInputStatus = async () => {}
+
+    ctx.provide('connection', { requestRejection: () => rejectStatus })
+    ctx.provide('webServer', {
+      register(route) {
+        registeredRoute = route
+        return () => {}
+      },
+    })
+    ctx.provide('agentDefaultModel', {
+      currentSelection: () => ({ provider: 'demo-ai', model: 'demo-hydrogen', reasoningEffort: 'medium' }),
+    })
+    ctx.provide('llm', {
+      listProviders: () => [{ id: 'legacy-gw' }, { id: 'demo-ai', displayName: 'Demo AI Live' }],
+      listModels: async (pid) => {
+        if (pid === 'legacy-gw') return [{ id: 'flash-v1', name: 'Flash V1' }]
+        if (pid === 'demo-ai') {
+          return [
+            { id: 'demo-hydrogen', name: 'Demo Hydrogen' },
+            { id: 'demo-tts', name: 'Demo TTS' },
+          ]
+        }
+        return []
+      },
+      resolveModelInfo: async (pid, mid) => {
+        if (pid === 'demo-ai' && mid === 'demo-hydrogen') {
+          return { reasoning: { defaultEffort: 'medium', efforts: [{ id: 'off' }, { id: 'low' }, { id: 'medium' }, { id: 'high' }] } }
+        }
+        if (pid === 'demo-ai' && mid === 'demo-tts') {
+          return { reasoning: null }
+        }
+        return {}
+      },
+    })
+    ctx.provide('agents', {
+      async create(opts) {
+        createCalls.push(opts)
+        return {
+          agent: {
+            status: 'idle',
+            session: { header: { id: opts.sessionId } },
+            followup() {},
+            async whenIdle() {},
+          },
+          dispose() {},
+        }
+      },
+      async resume() {
+        throw new Error('not found')
+      },
+    })
+
+    const basePluginCfg = {
+      selfId: '90001',
+      wsUrl: 'ws://127.0.0.1:3001',
+      provider: 'legacy-gw',
+      model: 'flash-v1',
+      reasoningEffort: 'low',
+      preset: 'qq-chat',
+      stateDir: join(dir, 'state'),
+      workspaceRoot: join(dir, 'workspace'),
+      privateMode: 'allowlist',
+      privateAllow: ['10001'],
+      mergeWindowMs: 0,
+      profilePatchPath: mockPatchPath,
+      __testAdapter: fakeAdapter,
+      __skipAutoConnect: true,
+    }
+
+    apply(ctx, basePluginCfg)
+
+    const callApi = async (opts) => {
+      const req = makeMockReq(opts)
+      const res = makeMockRes()
+      await registeredRoute.handler(req, res)
+      return res
+    }
+    const sameOriginHeaders = {
+      host: '127.0.0.1:3091',
+      origin: 'http://127.0.0.1:3091',
+      'sec-fetch-site': 'same-origin',
+      'content-type': 'application/json',
+    }
+
+    // GET /models respects connection.requestRejection fence
+    rejectStatus = 401
+    assert.equal((await callApi({ method: 'GET', url: '/api/yunxi-qq-core/models' })).statusCode, 401)
+    rejectStatus = undefined
+
+    // GET /models combines live llm service + resolveModelInfo + YAML enrichment
+    const modelsRes = await callApi({ method: 'GET', url: '/api/yunxi-qq-core/models' })
+    assert.equal(modelsRes.statusCode, 200)
+    const modelsJson = modelsRes.json()
+    assert.equal(modelsJson.ok, true)
+    assert.deepEqual(modelsJson.current, { provider: 'legacy-gw', model: 'flash-v1', reasoningEffort: 'low' })
+    assert.deepEqual(modelsJson.hostDefault, { provider: 'demo-ai', model: 'demo-hydrogen', reasoningEffort: 'medium' })
+    assert.equal(modelsJson.providers[0].displayName, 'Legacy Gateway') // enriched from YAML
+    assert.deepEqual(modelsJson.providers[0].models[0].reasoningEfforts, ['off', 'low', 'high']) // enriched from YAML
+    assert.equal(modelsJson.providers[1].displayName, 'Demo AI Live')
+    assert.deepEqual(modelsJson.providers[1].models[0].reasoningEfforts, ['off', 'low', 'medium', 'high'])
+    assert.equal(modelsJson.providers[1].models[0].defaultReasoningEffort, 'medium')
+    assert.deepEqual(modelsJson.providers[1].models[1].reasoningEfforts, []) // explicitly non-reasoning
+
+    // Establish initial session #1 -> uses cold config legacy-gw / flash-v1 / low
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'private',
+      user_id: 10001,
+      message_id: 1,
+      sender: { nickname: 'Alice', user_id: 10001 },
+      message: [{ type: 'text', data: { text: '你好' } }],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+    assert.equal(createCalls.length, 1)
+    assert.deepEqual(createCalls[0].agentOptions, {
+      provider: 'legacy-gw',
+      model: 'flash-v1',
+      preset: 'qq-chat',
+      reasoningEffort: 'low',
+    })
+
+    // Half-specified provider/model is rejected with 400
+    const halfRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: sameOriginHeaders,
+      body: { patch: { provider: 'demo-ai', model: '' } },
+    })
+    assert.equal(halfRes.statusCode, 400)
+
+    // Invalid reasoningEffort characters rejected with 400
+    const badEffortRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: sameOriginHeaders,
+      body: { patch: { reasoningEffort: 'bad effort!' } },
+    })
+    assert.equal(badEffortRes.statusCode, 400)
+
+    // Save new default model + reasoningEffort via POST /overrides
+    const updateRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/overrides',
+      headers: sameOriginHeaders,
+      body: { patch: { provider: 'demo-ai', model: 'demo-hydrogen', reasoningEffort: 'medium' } },
+    })
+    assert.equal(updateRes.statusCode, 200)
+    const updateJson = updateRes.json()
+    assert.equal(updateJson.ok, true)
+    assert.equal(updateJson.modelChanged, true)
+    assert.equal(updateJson.values.provider, 'demo-ai')
+    assert.equal(updateJson.values.model, 'demo-hydrogen')
+    assert.equal(updateJson.values.reasoningEffort, 'medium')
+
+    // Verify atomic persistence on disk
+    const onDisk = JSON.parse(readFileSync(join(dir, 'state', 'qq-core.overrides.json'), 'utf8'))
+    assert.equal(onDisk.provider, 'demo-ai')
+    assert.equal(onDisk.model, 'demo-hydrogen')
+    assert.equal(onDisk.reasoningEffort, 'medium')
+
+    // Reset session via Console API -> next inbound message creates fresh session using NEW defaults!
+    const resetRes = await callApi({
+      method: 'POST',
+      url: '/api/yunxi-qq-core/sessions/reset',
+      headers: sameOriginHeaders,
+      body: { scope: 'private', peerId: '10001' },
+    })
+    assert.equal(resetRes.statusCode, 200)
+
+    fakeAdapter.emit('event', {
+      post_type: 'message',
+      message_type: 'private',
+      user_id: 10001,
+      message_id: 2,
+      sender: { nickname: 'Alice', user_id: 10001 },
+      message: [{ type: 'text', data: { text: '切模型后再聊聊' } }],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+    assert.equal(createCalls.length, 2)
+    assert.deepEqual(createCalls[1].agentOptions, {
+      provider: 'demo-ai',
+      model: 'demo-hydrogen',
+      preset: 'qq-chat',
+      reasoningEffort: 'medium',
+    })
+
+    // GET /sessions reports active session's model & reasoningEffort
+    const sessSnap = (await callApi({ method: 'GET', url: '/api/yunxi-qq-core/sessions' })).json()
+    assert.equal(sessSnap.sessions[0].provider, 'demo-ai')
+    assert.equal(sessSnap.sessions[0].model, 'demo-hydrogen')
+    assert.equal(sessSnap.sessions[0].reasoningEffort, 'medium')
+
+    ctx.dispose()
+
+    // 3) Simulate process restart: new Context loads persisted overrides and creates new session with demo-ai / demo-hydrogen / medium!
+    const ctx2 = new Context()
+    const createCalls2 = []
+    const fakeAdapter2 = new EventEmitter()
+    fakeAdapter2.connected = true
+    fakeAdapter2.telemetry = { connected: true, wsUrl: 'ws://127.0.0.1:3001', connectedSince: Date.now(), lastDisconnectAt: null, lastError: '', reconnectAttempts: 0 }
+    fakeAdapter2.start = () => {}
+    fakeAdapter2.stop = () => {}
+    fakeAdapter2.reconnect = () => {}
+    fakeAdapter2.sendText = async () => ({ messageId: 1 })
+    fakeAdapter2.setInputStatus = async () => {}
+
+    ctx2.provide('agents', {
+      async create(opts) {
+        createCalls2.push(opts)
+        return {
+          agent: {
+            status: 'idle',
+            session: { header: { id: opts.sessionId } },
+            followup() {},
+            async whenIdle() {},
+          },
+          dispose() {},
+        }
+      },
+      async resume() {
+        throw new Error('not found')
+      },
+    })
+
+    apply(ctx2, {
+      ...basePluginCfg,
+      privateAllow: ['10001', '10002'],
+      __testAdapter: fakeAdapter2,
+    })
+
+    fakeAdapter2.emit('event', {
+      post_type: 'message',
+      message_type: 'private',
+      user_id: 10002,
+      message_id: 3,
+      sender: { nickname: 'Bob', user_id: 10002 },
+      message: [{ type: 'text', data: { text: '重启后新会话' } }],
+    })
+    await new Promise((r) => setTimeout(r, 40))
+    assert.equal(createCalls2.length, 1)
+    assert.deepEqual(createCalls2[0].agentOptions, {
+      provider: 'demo-ai',
+      model: 'demo-hydrogen',
+      preset: 'qq-chat',
+      reasoningEffort: 'medium',
+    })
+
+    ctx2.dispose()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 /**
