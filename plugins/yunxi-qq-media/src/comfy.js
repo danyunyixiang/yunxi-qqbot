@@ -2,8 +2,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { pruneCacheDir } from './atomic-fs.js';
 import { assertLoopbackUrl } from './config.js';
-import { sniffImageExt } from './stickers.js';
-import { compactDateStamp, resolvePeerCacheTarget, safeSlug, timeStamp } from './tts.js';
+import {
+  compactDateStamp,
+  resolvePeerCacheTarget,
+  safeSlug,
+  sniffImageExt,
+  timeStamp,
+} from './media-utils.js';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
 const ALLOWED_COMFY_TYPES = new Set(['output', 'temp', 'input']);

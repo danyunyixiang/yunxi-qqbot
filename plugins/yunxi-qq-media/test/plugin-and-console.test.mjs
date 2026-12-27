@@ -996,8 +996,22 @@ test('Static hygiene guard: zero hardcoded drive paths, deprecated tools, shell:
   ]);
 
   const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
-  const files = (await readdir(srcDir)).filter((f) => f.endsWith('.js'));
+  async function listJsFilesRecursive(dir, relPrefix = '') {
+    const out = [];
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const ent of entries) {
+      const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        out.push(...(await listJsFilesRecursive(join(dir, ent.name), rel)));
+      } else if (ent.isFile() && ent.name.endsWith('.js')) {
+        out.push(rel);
+      }
+    }
+    return out;
+  }
+  const files = await listJsFilesRecursive(srcDir);
   assert.ok(files.length >= 6);
+  assert.ok(files.includes('config/schema.js'), 'recursive guard must scan src/config/schema.js');
 
   const importRe = /from\s+['"](@deepseek-ai\/[^'"]+)['"]/g;
   for (const f of files) {

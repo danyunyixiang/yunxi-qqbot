@@ -1,60 +1,29 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { listFilesRecursive, writeJsonAtomic } from './atomic-fs.js';
-import { safeSlug, timeStamp } from './tts.js';
+import {
+  STICKER_IMAGE_EXTS,
+  resolveSessionPeerDirName,
+  safeSlug,
+  sniffImageExt,
+  timeStamp,
+} from './media-utils.js';
+import {
+  HASH_NAME_RE,
+  extractPortableBasename,
+  getStickerPaths,
+  healHashStickers,
+} from './sticker-heal.js';
 
-export const STICKER_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
-const HASH_NAME_RE = /^[a-f0-9]{32,64}$/i;
-const PEER_SUBDIR_RE = /^(?:私聊|群)_[^\\/]+$/;
-
-/**
- * Extract the current QQ session's peer subdirectory name (`私聊_<uin>` or `群_<gid>`)
- * from either the live `yunxiQq` service turn context or workspace path on `exec`.
- */
-export function resolveSessionPeerDirName({ exec = null, yunxiQq = null } = {}) {
-  try {
-    const active = typeof yunxiQq?.getActiveTurnContext === 'function' ? yunxiQq.getActiveTurnContext(exec) : null;
-    if (active) {
-      if (active.scope && active.peerId) {
-        const prefix = active.scope === 'group' ? '群' : '私聊';
-        const safeId = String(active.peerId).replace(/[\\/:*?"<>|]/g, '_').trim();
-        if (safeId) return `${prefix}_${safeId}`;
-      }
-      if (active.dir) {
-        const seg = extractPeerDirFromPath(active.dir);
-        if (seg) return seg;
-      }
-    }
-  } catch {
-    // Ignore optional service lookup failures
-  }
-
-  const pathCandidates = [
-    exec?.agent?.cwd,
-    exec?.agent?.session?.header?.cwd,
-    exec?.agent?.session?.meta?.cwd,
-    exec?.cwd,
-    exec?.workspace,
-  ];
-  for (const candidate of pathCandidates) {
-    const seg = extractPeerDirFromPath(candidate);
-    if (seg) return seg;
-  }
-  return '';
-}
-
-function extractPeerDirFromPath(rawPath) {
-  const s = String(rawPath ?? '').trim();
-  if (!s) return '';
-  const parts = s.split(/[\\/]+/).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    if (PEER_SUBDIR_RE.test(parts[i])) {
-      return parts[i];
-    }
-  }
-  return '';
-}
+export {
+  STICKER_IMAGE_EXTS,
+  extractPortableBasename,
+  getStickerPaths,
+  healHashStickers,
+  resolveSessionPeerDirName,
+  sniffImageExt,
+};
 
 /**
  * Locate the most recent inbound image file (by mtime) when `path` is omitted.
@@ -86,62 +55,6 @@ export async function findLatestInboundImage(
   }
   candidates.sort((a, b) => b.mtime - a.mtime);
   return candidates.length > 0 ? candidates[0].full : '';
-}
-
-/**
- * Detect actual image extension from binary magic bytes, fixing missing or wrong extensions.
- */
-export function sniffImageExt(buf, fallbackExt = '') {
-  if (Buffer.isBuffer(buf)) {
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if (
-      buf.length >= 8 &&
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47 &&
-      buf[4] === 0x0d &&
-      buf[5] === 0x0a &&
-      buf[6] === 0x1a &&
-      buf[7] === 0x0a
-    ) {
-      return '.png';
-    }
-    // JPEG: FF D8 FF
-    if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-      return '.jpg';
-    }
-    // GIF: GIF87a / GIF89a
-    if (buf.length >= 6 && buf.subarray(0, 6).toString('ascii').startsWith('GIF8')) {
-      return '.gif';
-    }
-    // WEBP: RIFF....WEBP
-    if (
-      buf.length >= 12 &&
-      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
-      buf.subarray(8, 12).toString('ascii') === 'WEBP'
-    ) {
-      return '.webp';
-    }
-    // BMP: 42 4D
-    if (buf.length >= 2 && buf[0] === 0x42 && buf[1] === 0x4d) {
-      return '.bmp';
-    }
-  }
-  const ext = String(fallbackExt || '').toLowerCase();
-  if (STICKER_IMAGE_EXTS.has(ext)) return ext === '.jpeg' ? '.jpg' : ext;
-  return '.png';
-}
-
-/**
- * Extract filename across both Windows ('\') and POSIX ('/') separators,
- * critical when repairing cross-drive or cross-OS sticker paths.
- */
-export function extractPortableBasename(rawPath) {
-  const s = String(rawPath ?? '').trim();
-  if (!s) return '';
-  const parts = s.split(/[\\/]+/).filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1] : '';
 }
 
 /**
@@ -201,13 +114,6 @@ export function isUnderAllowedRoots(targetPath, allowedRoots) {
     }
   }
   return true;
-}
-
-export function getStickerPaths(workspaceDir) {
-  return {
-    facesDir: join(workspaceDir, '表情包'),
-    indexPath: join(workspaceDir, '表情包收藏.json'),
-  };
 }
 
 function normalizeTags(rawTags) {
@@ -590,92 +496,4 @@ export async function sendSticker(rt, args, { yunxiQq = null, exec = undefined }
     result: sendRes,
     text: `表情包「${match.name || match.summary}」发送失败：${sendRes?.reason || '未知错误'}（本地路径：${resolvedPath}）。`,
   };
-}
-
-/**
- * Auto-heal sticker library:
- * 1. Repairs stale cross-drive absolute paths in 表情包收藏.json by matching filename inside workspace/表情包/.
- * 2. Fixes legacy extensionless 32-64 char hex hash stickers using binary magic-bytes + readable Chinese slug.
- * 3. Persists updated 表情包收藏.json atomically (tmp + fsync + rename).
- */
-export async function healHashStickers(workspaceDir, logger = null) {
-  const { facesDir, indexPath } = getStickerPaths(workspaceDir);
-  if (!existsSync(indexPath)) {
-    return { healed: 0, hashHealed: 0, pathRepaired: 0, total: 0, missing: 0 };
-  }
-
-  let raw;
-  try {
-    raw = JSON.parse(await readFile(indexPath, 'utf8'));
-  } catch {
-    return { healed: 0, hashHealed: 0, pathRepaired: 0, total: 0, missing: 0 };
-  }
-  if (!Array.isArray(raw)) {
-    return { healed: 0, hashHealed: 0, pathRepaired: 0, total: 0, missing: 0 };
-  }
-
-  let hashHealed = 0;
-  let pathRepaired = 0;
-  let missing = 0;
-
-  for (const entry of raw) {
-    if (!entry || entry.kind !== 'image' || !entry.path) continue;
-
-    // Step 1: Cross-drive / moved workspace path repair
-    if (!existsSync(entry.path)) {
-      const oldBase = extractPortableBasename(entry.path);
-      if (oldBase) {
-        const repairedPath = join(facesDir, oldBase);
-        if (existsSync(repairedPath)) {
-          entry.path = repairedPath;
-          entry.filename = oldBase;
-          if (!entry.name && entry.summary) entry.name = entry.summary;
-          pathRepaired += 1;
-        }
-      }
-    }
-
-    if (!existsSync(entry.path)) {
-      missing += 1;
-      continue;
-    }
-
-    // Step 2: Extensionless 32-64 hex hash sticker repair
-    const base = basename(entry.path);
-    const ext = extname(base);
-    if (HASH_NAME_RE.test(base) && !ext) {
-      try {
-        const buf = await readFile(entry.path);
-        if (buf.length >= 32) {
-          const realExt = sniffImageExt(buf, '');
-          const slug = safeSlug(entry.summary || entry.name || base.slice(0, 8), 24);
-          await mkdir(facesDir, { recursive: true });
-          let dest = join(facesDir, `${slug}${realExt}`);
-          let seq = 2;
-          while (existsSync(dest)) {
-            dest = join(facesDir, `${slug}_${seq}${realExt}`);
-            seq += 1;
-          }
-          await rename(entry.path, dest);
-          entry.path = dest;
-          entry.filename = basename(dest);
-          if (!entry.name && entry.summary) entry.name = entry.summary;
-          hashHealed += 1;
-        }
-      } catch (err) {
-        logger?.warn?.(`[yunxi-qq-media] failed to heal hash sticker ${entry.path}: ${err?.message ?? err}`);
-      }
-    }
-  }
-
-  const healed = hashHealed + pathRepaired;
-  if (healed > 0) {
-    await writeJsonAtomic(indexPath, raw);
-    logger?.info?.(
-      `[yunxi-qq-media] auto-healed ${healed} sticker(s) (hashHealed=${hashHealed}, pathRepaired=${pathRepaired})`,
-    );
-  }
-
-  const total = raw.filter((e) => e && e.kind === 'image').length;
-  return { healed, hashHealed, pathRepaired, total, missing };
 }
