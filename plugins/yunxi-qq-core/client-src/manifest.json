@@ -1,0 +1,26 @@
+{
+  "id": "yunxi-qq-core",
+  "output": "../client.js",
+  "header": [
+    "yunxi-qq-core — browser settings console (zero-build ModuleLoader bundle).",
+    "Registers \"设置 → QQ 通道\" via DSHTavern `settings.section` slot.",
+    "Communicates strictly over same-origin `/api/yunxi-qq-core/*` routes."
+  ],
+  "shared": [
+    "ui-primitives.js"
+  ],
+  "fragments": [
+    "constants.js",
+    "styles.js",
+    "tab-overview-model.js",
+    "tab-schedules.js",
+    "tab-chat-rules.js",
+    "tab-proactive-advanced.js",
+    "index.js"
+  ],
+  "exports": {
+    "name": "PLUGIN_ID",
+    "inject": "inject",
+    "apply": "apply"
+  }
+}

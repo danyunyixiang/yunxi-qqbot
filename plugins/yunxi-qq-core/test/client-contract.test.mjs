@@ -610,74 +610,78 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
     assert.ok(c.url.startsWith('/api/yunxi-qq-core/'));
   }
 
-  // Verify Hard-wall Consistency Banner, Default Model Card, & capture/deploy reminder rendered
-  const fullText = collectText(tree);
-  assert.match(fullText, /默认模型与思考强度/);
-  assert.match(fullText, /legacy-gw \/ flash-v1 · low/);
-  assert.match(fullText, /白名单与 dsh-mneme 硬墙不同步/);
-  assert.match(fullText, /群_20001/);
-  assert.match(fullText, /capture\.ps1/);
-  assert.match(fullText, /deploy\.ps1/);
-  assert.match(fullText, /启用私聊自动回复 \(replyToPrivate\)/);
-  assert.doesNotMatch(fullText, /私聊引用回复/);
-  assert.match(fullText, /启用拟人分条发送 \(bubbleSplitEnabled\)/);
-  assert.match(fullText, /允许群聊拟人分条 \(bubbleSplitInGroup\)/);
-  assert.match(fullText, /单次最大气泡数 \(1~6\)/);
-  assert.match(fullText, /气泡随机延迟下限 \(ms\)/);
-  assert.match(fullText, /气泡随机延迟上限 \(ms\)/);
-  assert.match(fullText, /私聊入站图片缓存上限 \(10~2000\)/);
-  assert.match(fullText, /群聊入站图片缓存上限 \(10~2000\)/);
+  // Verify topbar & 4 primary tabs rendered
+  const topbar = findNodes(tree, (n) => n.props && n.props['data-section'] === 'topbar')[0];
+  assert.ok(topbar, 'Compact topbar must render');
+  const navTabs = findNodes(tree, (n) => n.type === 'button' && n.props.role === 'tab');
+  assert.deepEqual(navTabs.map((t) => t.props['data-tab']), ['overview', 'schedules', 'chat', 'advanced']);
 
-  // Trigger one-click /reset on session
-  const resetBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('一键 /reset'))[0];
-  assert.ok(resetBtn);
-  await resetBtn.props.onClick();
+  const switchTab = (tabId) => {
+    const btn = findNodes(tree, (n) => n.type === 'button' && n.props.role === 'tab' && n.props['data-tab'] === tabId)[0];
+    assert.ok(btn, `Tab button '${tabId}' must exist`);
+    btn.props.onClick();
+    tree = app.render();
+    return tree;
+  };
+
+  // Tab 1 (overview): Hard-wall drift banner expanded, Default Model Card, & Active Sessions
+  const overviewText = collectText(tree);
+  assert.match(overviewText, /默认模型与思考强度/);
+  assert.match(overviewText, /legacy-gw \/ flash-v1 · low/);
+  const hwDrift = findNodes(tree, (n) => n.props && n.props['data-section'] === 'hardwall-banner')[0];
+  assert.ok(hwDrift);
+  assert.equal(hwDrift.props['data-hardwall-state'], 'drift');
+  assert.match(overviewText, /白名单与 dsh-mneme 硬墙不同步/);
+  assert.match(overviewText, /群_20001/);
+  assert.match(overviewText, /capture\.ps1/);
+  assert.match(overviewText, /deploy\.ps1/);
+
+  // Inline two-step /reset confirmation: click /reset -> cancel (0 calls) -> click /reset -> confirm (1 call)
+  const resetTrigger1 = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('一键 /reset'))[0];
+  assert.ok(resetTrigger1, 'Session must render 一键 /reset trigger');
+  resetTrigger1.props.onClick();
+  tree = app.render();
+  assert.equal(
+    calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/sessions/reset'),
+    false,
+    'Clicking 一键 /reset must only expand inline confirm without sending request',
+  );
+  const confirmRow1 = findNodes(tree, (n) => n.props && n.props['data-reset-confirm'] === 'private:10002')[0];
+  assert.ok(confirmRow1, 'Inline confirm row must appear for private:10002');
+  const cancelResetBtn = findNodes(confirmRow1, (n) => n.type === 'button' && collectText(n) === '取消')[0];
+  assert.ok(cancelResetBtn);
+  cancelResetBtn.props.onClick();
+  tree = app.render();
+  assert.equal(
+    findNodes(tree, (n) => n.props && n.props['data-reset-confirm'] === 'private:10002').length,
+    0,
+    'Clicking 取消 must collapse inline confirm row',
+  );
+  assert.equal(
+    calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/sessions/reset'),
+    false,
+    'Cancelling /reset must not call backend',
+  );
+
+  const resetTrigger2 = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('一键 /reset'))[0];
+  resetTrigger2.props.onClick();
+  tree = app.render();
+  const confirmRow2 = findNodes(tree, (n) => n.props && n.props['data-reset-confirm'] === 'private:10002')[0];
+  const confirmResetBtn = findNodes(confirmRow2, (n) => n.type === 'button' && collectText(n).includes('确认重置'))[0];
+  assert.ok(confirmResetBtn);
+  await confirmResetBtn.props.onClick();
   await flushMicrotasks();
   tree = app.render();
   const resetCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/sessions/reset');
   assert.ok(resetCall);
   assert.deepEqual(resetCall.body, { scope: 'private', peerId: '10002' });
+  assert.ok(findNodes(tree, (n) => n.props && n.props['data-section'] === 'global-feedback').length === 1);
 
-  // Trigger reconnect
+  // Trigger reconnect from topbar
   const reconBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('重连 WS'))[0];
   assert.ok(reconBtn);
   await reconBtn.props.onClick();
   assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/reconnect'));
-
-  // Trigger schedule cancel/delete on active schedule AND permanent purge on cancelled schedule
-  const delBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('取消任务'))[0];
-  assert.ok(delBtn);
-  await delBtn.props.onClick();
-  await flushMicrotasks();
-  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-1'));
-
-  const purgeBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('彻底清除'))[0];
-  assert.ok(purgeBtn, 'Cancelled schedules must show an enabled 彻底清除 button');
-  assert.equal(Boolean(purgeBtn.props.disabled), false);
-  await purgeBtn.props.onClick();
-  await flushMicrotasks();
-  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-old?purge=1'));
-
-  // Open schedule create form and submit new schedule
-  const openCreateBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新建定时任务'))[0];
-  assert.ok(openCreateBtn);
-  openCreateBtn.props.onClick();
-  tree = app.render();
-  const peerInput = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder?.includes('QQ 号或群号'))[0];
-  const promptArea = findNodes(tree, (n) => n.type === 'textarea' && n.props.placeholder?.includes('AI'))[0];
-  assert.ok(peerInput && promptArea);
-  peerInput.props.onChange({ target: { value: '10002' } });
-  promptArea.props.onChange({ target: { value: '记得喝水' } });
-  tree = app.render();
-  const form = findNodes(tree, (n) => n.type === 'form')[0];
-  assert.ok(form);
-  await form.props.onSubmit({ preventDefault() {} });
-  await flushMicrotasks();
-  const createCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/schedules');
-  assert.ok(createCall);
-  assert.equal(createCall.body.peerId, '10002');
-  assert.equal(createCall.body.prompt, '记得喝水');
-  assert.equal(createCall.body.mode, 'ai');
 
   // Switch default provider -> model -> reasoningEffort and save
   const providerSelect = findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'default-provider')[0];
@@ -712,19 +716,157 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
     patch: { provider: null, model: null, reasoningEffort: null },
   });
 
-  // Edit hot-tuning whitelisted field & save
+  // Tab 2 (schedules): schedule cancel, permanent purge, and create form
+  switchTab('schedules');
+  const delBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('取消任务'))[0];
+  assert.ok(delBtn);
+  await delBtn.props.onClick();
+  await flushMicrotasks();
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-1'));
+
   tree = app.render();
-  const mergeInput = findNodes(tree, (n) => n.type === 'input' && n.props.type === 'number' && n.props.value === '5000')[0];
-  assert.ok(mergeInput);
-  mergeInput.props.onChange({ target: { value: '6500' } });
+  const purgeBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('彻底清除'))[0];
+  assert.ok(purgeBtn, 'Cancelled schedules must show an enabled 彻底清除 button');
+  assert.equal(Boolean(purgeBtn.props.disabled), false);
+  await purgeBtn.props.onClick();
+  await flushMicrotasks();
+  assert.ok(calls.some((c) => c.method === 'DELETE' && c.url === '/api/yunxi-qq-core/schedules/sched-old?purge=1'));
+
   tree = app.render();
-  const saveBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('保存热调参'))[0];
+  const openCreateBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新建定时任务'))[0];
+  assert.ok(openCreateBtn);
+  openCreateBtn.props.onClick();
+  tree = app.render();
+  const peerInput = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder?.includes('QQ 号或群号'))[0];
+  const promptArea = findNodes(tree, (n) => n.type === 'textarea' && n.props.placeholder?.includes('AI'))[0];
+  assert.ok(peerInput && promptArea);
+  peerInput.props.onChange({ target: { value: '10002' } });
+  promptArea.props.onChange({ target: { value: '记得喝水' } });
+  tree = app.render();
+  const form = findNodes(tree, (n) => n.type === 'form')[0];
+  assert.ok(form);
+  await form.props.onSubmit({ preventDefault() {} });
+  await flushMicrotasks();
+  const createCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/schedules');
+  assert.ok(createCall);
+  assert.equal(createCall.body.peerId, '10002');
+  assert.equal(createCall.body.prompt, '记得喝水');
+  assert.equal(createCall.body.mode, 'ai');
+
+  // Tab 3 (chat): permissions, replyToPrivate, merge window, bubble split, & StickySaveBar discard/save
+  switchTab('chat');
+  const chatText = collectText(tree);
+  assert.match(chatText, /启用私聊自动回复 \(replyToPrivate\)/);
+  assert.doesNotMatch(chatText, /私聊引用回复/);
+  assert.match(chatText, /启用拟人分条发送 \(bubbleSplitEnabled\)/);
+  assert.match(chatText, /允许群聊拟人分条 \(bubbleSplitInGroup\)/);
+  assert.match(chatText, /单次最大气泡数 \(1~6\)/);
+  assert.match(chatText, /气泡随机延迟下限 \(ms\)/);
+  assert.match(chatText, /气泡随机延迟上限 \(ms\)/);
+
+  // StickySaveBar hidden when clean
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
+
+  // Edit mergeWindowMs -> StickySaveBar appears -> discard clears draft without POST
+  const mergeInput1 = findNodes(tree, (n) => n.type === 'input' && n.props.type === 'number' && n.props.value === '5000')[0];
+  assert.ok(mergeInput1);
+  mergeInput1.props.onChange({ target: { value: '6500' } });
+  tree = app.render();
+  const sticky1 = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  assert.ok(sticky1, 'StickySaveBar must appear when dirtyCount > 0');
+  assert.match(collectText(sticky1), /1 项未保存/);
+  const discardBtn = findNodes(sticky1, (n) => n.type === 'button' && collectText(n).includes('放弃修改'))[0];
+  assert.ok(discardBtn);
+  discardBtn.props.onClick();
+  tree = app.render();
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
+
+  // Edit again -> save via StickySaveBar
+  const mergeInput2 = findNodes(tree, (n) => n.type === 'input' && n.props.type === 'number' && n.props.value === '5000')[0];
+  assert.ok(mergeInput2);
+  mergeInput2.props.onChange({ target: { value: '6500' } });
+  tree = app.render();
+  const sticky2 = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  const saveBtn = findNodes(sticky2, (n) => n.type === 'button' && collectText(n).includes('立即保存'))[0];
   assert.ok(saveBtn);
   await saveBtn.props.onClick();
   await flushMicrotasks();
+  tree = app.render();
   const saveCall = calls.find((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-core/overrides' && c.body?.patch?.mergeWindowMs === 6500);
   assert.ok(saveCall);
   assert.deepEqual(saveCall.body, { patch: { mergeWindowMs: 6500 } });
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
+
+  // Tab 4 (advanced): proactive, context guard, image rate & inbound image cache, & collapsed details
+  switchTab('advanced');
+  const advText = collectText(tree);
+  assert.match(advText, /冷场主动开口/);
+  assert.match(advText, /上下文守卫与平滑交接/);
+  assert.match(advText, /私聊入站图片缓存上限 \(10~2000\)/);
+  assert.match(advText, /群聊入站图片缓存上限 \(10~2000\)/);
+  const detailsEls = findNodes(tree, (n) => n.type === 'details');
+  assert.ok(detailsEls.length >= 3, 'Low-frequency advanced tuning must be grouped in <details>');
+
+  app.unmount();
+});
+
+test('yunxi-qq-core/client.js collapses hard-wall banner into compact healthy badge when consistent', async () => {
+  const mockFetch = async (url) => {
+    const json = (payload) => ({
+      ok: true,
+      status: 200,
+      headers: new Map([['content-type', 'application/json']]),
+      json: async () => payload,
+      text: async () => JSON.stringify(payload),
+    });
+    const healthyConsistency = {
+      consistent: true,
+      checked: true,
+      expectedWorkspaces: ['私聊_10002'],
+      configuredWorkspaces: ['私聊_10002'],
+      missingInMneme: [],
+      extraInMneme: [],
+      needsCaptureDeploy: false,
+    };
+    if (url === '/api/yunxi-qq-core/status') {
+      return json({ ok: true, connected: true, wsUrl: 'ws://127.0.0.1:3001', whitelistConsistency: healthyConsistency });
+    }
+    if (url === '/api/yunxi-qq-core/sessions') return json({ ok: true, sessions: [] });
+    if (url === '/api/yunxi-qq-core/schedules') return json({ ok: true, schedules: [] });
+    if (url === '/api/yunxi-qq-core/models') return json({ ok: true, providers: [], current: {} });
+    if (url === '/api/yunxi-qq-core/overrides') {
+      return json({ ok: true, values: {}, overrides: {}, whitelistConsistency: healthyConsistency });
+    }
+    return json({ ok: true });
+  };
+
+  const { React, mount } = createMockReact();
+  const { registered } = loadClientBundle({ fetchImpl: mockFetch });
+  const mod = registered.factory((dep) => (dep === 'react' ? React : null));
+  let registeredRender = null;
+  mod.apply({
+    effect: (fn) => fn(),
+    slots: {
+      inject: (_n, cb) => cb(),
+      register: (_m, render) => {
+        registeredRender = render;
+        return () => {};
+      },
+    },
+  });
+
+  const app = mount(registeredRender({}).props.children.type);
+  app.render();
+  await flushMicrotasks();
+  const tree = app.render();
+
+  const hw = findNodes(tree, (n) => n.props && n.props['data-section'] === 'hardwall-banner')[0];
+  assert.ok(hw, 'Hard-wall status strip must render');
+  assert.equal(hw.props['data-hardwall-state'], 'healthy');
+  assert.equal(hw.props.className, 'yqc-hardwall-compact');
+  const hwText = collectText(hw);
+  assert.match(hwText, /白名单与 dsh-mneme 硬墙一致/);
+  assert.doesNotMatch(hwText, /capture\.ps1/);
 
   app.unmount();
 });
@@ -732,7 +874,8 @@ test('yunxi-qq-core/client.js wires all same-origin API routes, hard-wall banner
 test('yunxi-qq-core/client.js enforces zero hardcoding, zero secrets, zero extra ports, and backend route alignment', () => {
   const source = readFileSync(CLIENT_PATH, 'utf8');
 
-  // Zero legacy extra ports, CORS wildcards, or legacy 800ms settings.json polling
+  // Zero window.confirm or legacy extra ports, CORS wildcards, or legacy 800ms settings.json polling
+  assert.doesNotMatch(source, /\bwindow\.confirm\b/);
   assert.doesNotMatch(source, /34569/);
   assert.doesNotMatch(source, /Access-Control-Allow-Origin/i);
   assert.doesNotMatch(source, /dsh-qq\/settings\.json/i);
