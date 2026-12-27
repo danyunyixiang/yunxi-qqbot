@@ -2,9 +2,9 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [Unreleased]
+## [2.0.0] - 2026-12-27
 
-完成双插件后端零构建模块化拆分与消环（Phase 1）、零依赖前端组装与双面板 4-Tab 交互重构（Phase 2），以及 AI 代码导航层与仓库级契约门禁闭环（Phase 3）。
+完成双插件后端零构建模块化拆分与消环（Phase 1）、零依赖前端组装与双面板 4-Tab 交互与视觉重构（Phase 2），以及 AI 代码导航层与仓库级契约门禁闭环（Phase 3）。
 
 ### 架构与后端模块化（Phase 1）
 
@@ -20,7 +20,9 @@
 
 - **零依赖组装管线与前缀隔离共享层**
   - 新增零依赖组装器 `scripts/build-clients.mjs`（支持 `--plugin` 并行单插件构建、`--check` 字节一致性校验、禁用 `import`/`export` 与 `useMemo`/`useRef`/`Fragment`、内置 `vm.Script` 语法校验，零新增 `devDependencies`）。
-  - 新增 `scripts/client-shared/ui-primitives.js`（126 行，强制 `yqc-`/`yqm-` CSS 前缀隔离，提供统一顶部状态栏、全局反馈条、4-Tab 导航条、`StickySaveBar`、`apiRequest`、`ErrorBoundary` 与 `SwitchControl`）。
+  - 新增 `scripts/client-shared/ui-primitives.js`（128 行，强制 `yqc-`/`yqm-` CSS 前缀隔离，提供统一顶部状态栏、全局反馈条、4-Tab 导航条、`StickySaveBar`、`apiRequest`、`ErrorBoundary` 与 `SwitchControl`）。
+- **双面板视觉与配色深度美化（原生融合 DSHTavern 明暗主题）**
+  - 基于宿主 `--dsw-alias-*` / `--dsw-shadow-*` / `--dsw-font-*` 令牌与 `color-mix(in srgb, ...)` 建立克制配色层；升级顶部状态栏柔和微渐变与在线呼吸光点、一级 4-Tab 凹槽式 Segmented Control 滑槽、统一 12px 圆角卡片/轻投影与 `backdrop-filter: blur(12px)` 毛玻璃吸底保存条，并同步对齐 `core` 默认模型微高亮、`/reset` 行内二次确认柔红胶囊、`media` 默认音色高亮卡及表情包细滚动条细节。
 - **`设置 → QQ 通道`（`plugins/yunxi-qq-core/client-src/`）**
   - 拆分为 4 个纯无状态 Tab 视图（`总览与模型` / `定时任务` / `权限与聊天` / `主动与高级`）+ 顶部紧凑状态栏 + 顶置全局反馈条 + 底部吸底未保存操作条；硬墙健康态折叠为紧凑徽章、仅漂移时自动展开警告；活跃会话 `/reset` 升级为分行排版与**行内二次确认**（零 `window.confirm`）。
 - **`设置 → QQ 富媒体`（`plugins/yunxi-qq-media/client-src/`）**
