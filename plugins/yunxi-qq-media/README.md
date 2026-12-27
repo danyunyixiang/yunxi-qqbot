@@ -30,8 +30,8 @@
 
 ## 行为治理与缓存维护
 
-- **`<system-reminder>` 防抖门卫**：通过 `enableReminderDebounce` 与 `reminderRefreshTurns` 控制辅助提醒刷新频率，减少长对话中的重复系统注入。
-- **自动缓存裁剪**：按 `maxTtsCacheFiles` 与 `maxGeneratedImages` 自动清理过期语音与生图缓存，避免运行目录无限膨胀。
+- **`<system-reminder>` 防抖门卫**：通过 `enableReminderDebounce`、`reminderCooldownTurns`（冷却轮数，默认 `3`）与 `reminderRefreshTurns` 控制完整动态快照的冷却节流与强制刷新，减少长对话中的重复系统注入。
+- **自动缓存裁剪**：按会话隔离目录的独立配额（`maxPrivateTtsCacheFiles` / `maxGroupTtsCacheFiles` / `maxPrivateGeneratedImages` / `maxGroupGeneratedImages`）及 `_shared` 兜底配额（`maxTtsCacheFiles` / `maxGeneratedImages`）自动执行 LRU 裁剪，避免运行目录无限膨胀。
 - **热刷新工具描述（`reregisterTools()`）**：在控制台修改音色表、默认音色或 TTS 后端并保存后，后端显式触发 `reregisterTools()`，AI 无需重启即可立刻看到最新音色列表。
 
 ---
@@ -42,7 +42,7 @@
 
 - TTS 后端切换（Fish S3 / Local Qwen3-TTS）与动态多音色表编辑器；
 - **安全凭据面板**：通过 `GET /api/yunxi-qq-media/credential` 仅回显 `{ envName, configured, source, masked }`（绝不下发明文），通过 `POST /api/yunxi-qq-media/credential` 原子写入或清除 `~/.dsh/.credentials.yaml`，并强校验 `envName` 仅允许冷配置 `fishApiKeyEnv` 或匹配 `^FISH_[A-Z0-9_]+$`（彻底封堵跨服务密钥越权读写）；
-- 代理、超时、发图限流、缓存上限与防抖轮数调参（20 项严格白名单，拒绝 `fishApiKey` 与一切路径字段）；
+- 代理、超时、发图限流、分会话缓存配额与防抖冷却轮数（`reminderCooldownTurns`）调参（25 项严格白名单，拒绝 `fishApiKey` 与一切路径字段）；
 - 表情包库概览与一键 `healHashStickers()` 自愈按钮；
 - ComfyUI / PixAI Tagger / TTS 一键连通性体检面板。
 
@@ -52,6 +52,19 @@
 - `GET /api/yunxi-qq-media/credential` / `POST /api/yunxi-qq-media/credential`
 - `GET /api/yunxi-qq-media/stickers` / `POST /api/yunxi-qq-media/stickers/heal`
 - `POST /api/yunxi-qq-media/health`
+
+---
+
+## 内部模块分层与依赖方向
+
+| 层级 | 文件 | 职责与依赖边界 |
+| :--- | :--- | :--- |
+| 纯叶节点 | `src/media-utils.js`、`src/config/schema.js` | 零内部依赖：前者承载日期/会话目录/图片魔数工具（彻底消除 `stickers.js ↔ tts.js` 环），后者承载 25 键白名单与 Schemastery `Config` |
+| 配置层 | `src/config.js` → `src/config/schema.js`、`src/config/overrides.js` | `src/config.js` 为 `export *` Facade；`overrides.js` 仅依赖 `schema.js` 与 `src/atomic-fs.js` |
+| 语音合成 | `src/tts.js` → `src/tts-wav.js`、`src/tts-voices.js` | 编排 Fish S3 / 本地 Qwen3-TTS；WAV 响度均衡与凭据/音色解析独立成纯模块 |
+| 表情包与生图 | `src/stickers.js` → `src/sticker-heal.js`；`src/comfy.js` | 表情包收藏/发送与跨盘哈希自愈解耦；统一复用 `src/media-utils.js` |
+| 入口与治理 | `src/index.js`、`src/http-console.js`、`src/tools.js`、`src/prompt-tools.js`、`src/reminder-debounce.js` | 可选 `yunxiQq` 联动、控制台 API、8 支媒体工具与 `<system-reminder>` 防抖门卫 |
+| 前端设置页 | `client-src/manifest.json`、`client-src/constants.js`、`client-src/styles.js`、`client-src/tab-overview-health.js`、`client-src/tab-tts-voices.js`、`client-src/tab-stickers.js`、`client-src/tab-limits-debounce.js`、`client-src/index.js` → `client.js` | 4-Tab 无状态视图 + `StickySaveBar`；由 `scripts/build-clients.mjs` 组装产物 `client.js` |
 
 ---
 

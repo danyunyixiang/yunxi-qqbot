@@ -2,6 +2,36 @@
 
 本文档记录 `yunxi-qqbot` 所有重要版本变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [Unreleased]
+
+完成双插件后端零构建模块化拆分与消环（Phase 1）、零依赖前端组装与双面板 4-Tab 交互重构（Phase 2），以及 AI 代码导航层与仓库级契约门禁闭环（Phase 3）。
+
+### 架构与后端模块化（Phase 1）
+
+- **`yunxi-qq-core` 模块拆分（Facade 100% 兼容）**
+  - `src/config.js` 拆分为纯叶节点 `src/config/schema.js`、`src/config/overrides.js`、`src/config/patch-yaml.js` 与顶层 `export *` Facade；`src/console-api.js` 拆出 `src/console/http-guard.js` 与 `src/console/model-catalog.js`。
+  - `src/inbound.js` 拆出 `src/inbound-commands.js`（斜杠命令解析与群主权限校验）；`src/schedules.js` 拆出 `src/schedule-cron.js`（纯函数 Cron/周期时间计算）。
+- **`yunxi-qq-media` 消环、拆包与静态守卫加固**
+  - 抽出零内部依赖纯叶节点 `src/media-utils.js`，彻底消除 `stickers.js ↔ tts.js` 既有双向循环依赖并统一 `comfy.js` 引用。
+  - 拆分 `src/tts.js` → `src/tts-wav.js` + `src/tts-voices.js`，`src/stickers.js` → `src/sticker-heal.js`，`src/config.js` → `src/config/schema.js`（纯叶节点）+ `src/config/overrides.js` + Facade。
+  - 升级 `plugins/yunxi-qq-media/test/plugin-and-console.test.mjs` 静态扫描为递归遍历 `src/**/*.js`，确保新子目录全量覆盖安全与 `@deepseek-ai/*` 契约守卫。
+
+### 前端拆包与双面板 4-Tab 交互升级（Phase 2）
+
+- **零依赖组装管线与前缀隔离共享层**
+  - 新增零依赖组装器 `scripts/build-clients.mjs`（支持 `--plugin` 并行单插件构建、`--check` 字节一致性校验、禁用 `import`/`export` 与 `useMemo`/`useRef`/`Fragment`、内置 `vm.Script` 语法校验，零新增 `devDependencies`）。
+  - 新增 `scripts/client-shared/ui-primitives.js`（126 行，强制 `yqc-`/`yqm-` CSS 前缀隔离，提供统一顶部状态栏、全局反馈条、4-Tab 导航条、`StickySaveBar`、`apiRequest`、`ErrorBoundary` 与 `SwitchControl`）。
+- **`设置 → QQ 通道`（`plugins/yunxi-qq-core/client-src/`）**
+  - 拆分为 4 个纯无状态 Tab 视图（`总览与模型` / `定时任务` / `权限与聊天` / `主动与高级`）+ 顶部紧凑状态栏 + 顶置全局反馈条 + 底部吸底未保存操作条；硬墙健康态折叠为紧凑徽章、仅漂移时自动展开警告；活跃会话 `/reset` 升级为分行排版与**行内二次确认**（零 `window.confirm`）。
+- **`设置 → QQ 富媒体`（`plugins/yunxi-qq-media/client-src/`）**
+  - 拆分为 4 个纯无状态 Tab 视图（`总览与体检` / `语音与音色` / `表情包库` / `限流与缓存`）；合并重复连通性体检入口、按 `ttsBackend` 条件展开 Fish/Local 配置、新增表情包「全部 / 仅看异常」筛选并将 `_shared` 旧配额收入 `<details>`。
+  - **修复 2 处现网 UI 缺陷**：修复 `localTtsTimeoutMs` 与 `fishDefaultVoiceId` 共用同一 `<label>` 的焦点 Bug；修正表情包「一键自愈」按钮主次视觉倒置（仅存在缺失/待修复时高亮主按钮）。
+
+### 文档导航与仓库级契约守卫（Phase 3）
+
+- 新增根目录 `AGENTS.md`（意图→文件路由表、验收命令、架构红线与扩展文档指针），更新双插件 `README.md` 内部模块分层表并修正既有过时条目，同步补充 `docs/UPDATE-CHECKLIST.md` 收尾提醒。
+- 新增 `scripts/lib/repo-contracts.test.mjs` 并默认接入 `scripts/test-plugins.ps1`（指定 `-Plugin` 时跳过），自动校验 `scripts/build-clients.mjs --check` 产物字节一致与 `AGENTS.md`/插件 `README.md` 相对路径 0 死链。
+
 ## [1.2.2] - 2026-12-27
 
 为 `yunxi-qq-core` 设置页控制台新增默认模型与思考强度热切换能力，并扩展热配置白名单至 52 键（`provider` / `model` / `reasoningEffort` 四端同步），新建与 `/reset` 重置会话立即生效。

@@ -12,7 +12,7 @@
 - **纯内存群聊环形背景**：对白名单群的日常发言静默缓存最近 15 条 / 30 分钟内文本（不下载未触发图片的二进制，零额外 API 调用），仅在机器人被触发时附带上次回复之后的新背景。
 - **引用与合并转发解析**：
   - 引用消息自动调用 `get_msg` 获取原内容；若原消息含图片，经 QQ CDN 域名白名单校验（防 SSRF）下载至 `cache/inbound/` 并通过可选 `attachments` 服务转为多模态附件。
-  - 合并转发调用 `get_forward_msg` 递归展开，硬限最多 **2 层嵌套、25 条消息、4000 字**，内含图片以 `[图片]` 占位。
+  - 合并转发调用 `get_forward_msg` 递归展开，硬限最多 **2 层嵌套、25 条消息、4000 字**，内含图片默认以轻量占位 `[图片#fN]` 展示（0 预下载），由 AI 按需调用 `qq_view_image` 懒加载（单轮硬上限 3 张）。
   - 明确不做分享卡片抓取与语音条 ASR。
 
 ### 2. 会话账本、工作区隔离与记忆白名单契约
@@ -40,7 +40,7 @@
 
 ---
 
-## AI 工具清单（7 支）
+## AI 工具清单（8 支）
 
 | 工具名 | 作用说明 |
 | :--- | :--- |
@@ -48,6 +48,7 @@
 | `qq_reply` | 以引用回复形式发送文本消息（保留 `text` 入参字段） |
 | `qq_send_image` | 发送本地图片文件（内置私聊/群聊独立频率限制） |
 | `qq_send_voice` | 发送本地语音文件（对接 OneBot `record` 段） |
+| `qq_view_image` | 按需懒加载合并转发中 `[图片#fN]` 占位图片（严格会话隔离 + 单轮硬上限 3 张） |
 | `qq_schedule_create` | 为当前对话创建一次性或周期定时任务（AI 唤醒 / 纯文本模式） |
 | `qq_schedule_list` | 查看当前对话的定时任务列表与状态 |
 | `qq_schedule_cancel` | 取消当前对话的指定定时任务 |
@@ -88,6 +89,19 @@
 - `GET /api/yunxi-qq-core/sessions` / `POST /api/yunxi-qq-core/sessions/reset`
 - `GET /api/yunxi-qq-core/schedules` / `POST /api/yunxi-qq-core/schedules` / `DELETE /api/yunxi-qq-core/schedules/:id`（支持 `?purge=1`）
 - `GET /api/yunxi-qq-core/overrides` / `POST /api/yunxi-qq-core/overrides`
+
+---
+
+## 内部模块分层与依赖方向
+
+| 层级 | 文件 | 职责与依赖边界 |
+| :--- | :--- | :--- |
+| 入口与服务 | `src/index.js`、`src/service.js` | Cordis 插件入口与 `ctx.yunxiQq` 跨插件服务 |
+| 配置层（DAG） | `src/config.js` → `src/config/schema.js`、`src/config/overrides.js`、`src/config/patch-yaml.js` | `src/config/schema.js` 为纯叶节点（52 键白名单、默认配置、`ConfigSchema`）；`overrides.js` 与 `patch-yaml.js` 仅单向依赖 `schema.js`，互不依赖 |
+| 控制台 API | `src/console-api.js` → `src/console/http-guard.js`、`src/console/model-catalog.js` | 路由分发与同源/1 MiB 守卫、宿主模型目录聚合 |
+| 入站与定时 | `src/inbound.js` → `src/inbound-commands.js`；`src/schedules.js` → `src/schedule-cron.js` | 串行队列/合并与斜杠命令分离；定时引擎与纯函数 Cron 分离 |
+| 会话与出站 | `src/session.js`、`src/outbound.js`、`src/chunk.js`、`src/attachments.js`、`src/forward.js`、`src/tools.js` | 会话账本、`|||` 拟人分条、按会话图片缓存与 8 支核心工具 |
+| 前端设置页 | `client-src/manifest.json`、`client-src/constants.js`、`client-src/styles.js`、`client-src/tab-overview-model.js`、`client-src/tab-schedules.js`、`client-src/tab-chat-rules.js`、`client-src/tab-proactive-advanced.js`、`client-src/index.js` → `client.js` | 4-Tab 无状态视图 + `StickySaveBar` + `/reset` 行内二次确认；由 `scripts/build-clients.mjs` 组装产物 `client.js` |
 
 ---
 
