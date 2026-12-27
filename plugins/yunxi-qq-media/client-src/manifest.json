@@ -1,0 +1,28 @@
+{
+  "id": "yunxi-qq-media",
+  "output": "../client.js",
+  "header": [
+    "yunxi-qq-media — browser settings console (zero-build ModuleLoader bundle).",
+    "Registers \"设置 → QQ 富媒体\" via DSHTavern `settings.section` slot.",
+    "Communicates strictly over same-origin `/api/yunxi-qq-media/*` routes.",
+    "Secrets are managed exclusively via `/api/yunxi-qq-media/credential` (DSH credentials store)",
+    "and NEVER written into overrides."
+  ],
+  "shared": [
+    "ui-primitives.js"
+  ],
+  "fragments": [
+    "constants.js",
+    "styles.js",
+    "tab-overview-health.js",
+    "tab-tts-voices.js",
+    "tab-stickers.js",
+    "tab-limits-debounce.js",
+    "index.js"
+  ],
+  "exports": {
+    "name": "PLUGIN_ID",
+    "inject": "inject",
+    "apply": "apply"
+  }
+}

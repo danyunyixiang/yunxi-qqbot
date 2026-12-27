@@ -16,6 +16,133 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useEffect, useCallback } = React;
 
+    // Shared zero-dep browser UI primitives for yunxi-qq-* settings consoles.
+    // Embedded into ModuleLoader bundles by scripts/build-clients.mjs (no ESM syntax).
+    function createUiPrimitives(opts) {
+      const cfg = opts || {};
+      const React = cfg.React;
+      if (!React || typeof React.createElement !== 'function' || typeof React.Component !== 'function') {
+        throw new Error('createUiPrimitives requires React with createElement and Component');
+      }
+      const h = React.createElement;
+      const p = String(cfg.prefix || '').replace(/-+$/, '');
+      if (!p) throw new Error('createUiPrimitives requires a non-empty CSS prefix');
+      const cssId = String(cfg.styleId || cfg.pluginId || p);
+      const tag = String(cfg.pluginId || cssId);
+      const apiBase = String(cfg.apiBase || '').replace(/\/+$/, '');
+      const fallbackTitle = String(cfg.defaultTitle || tag);
+
+      const baseCss = [
+        '.' + p + '-root{width:100%;max-width:820px;display:flex;flex-direction:column;gap:14px;padding:2px 0 18px;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);--' + p + '-accent:var(--dsw-alias-state-business-primary,#3964fe);--' + p + '-border:var(--dsw-alias-border-l2,rgba(128,128,128,.24));--' + p + '-bg:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.06));--' + p + '-input:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.1));--' + p + '-muted:var(--dsw-alias-label-tertiary,#8b95a5);--' + p + '-ok:#16a34a;--' + p + '-warn:#d97706;--' + p + '-err:var(--dsw-alias-state-error-primary,#dc2626)}.' + p + '-root *{box-sizing:border-box;min-width:0}',
+        '.' + p + '-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border:1px solid var(--' + p + '-border);border-radius:10px;background:var(--' + p + '-bg)}.' + p + '-topbar-main,.' + p + '-topbar-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.' + p + '-feedback{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+        '.' + p + '-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px;border:1px solid var(--' + p + '-border);border-radius:10px;background:var(--' + p + '-bg)}.' + p + '-nav-btn{border:1px solid transparent;background:transparent;color:inherit;border-radius:7px;padding:7px 10px;min-height:34px;font:inherit;font-size:12px;font-weight:500;cursor:pointer;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.' + p + '-nav-btn:hover{border-color:var(--' + p + '-border);background:var(--' + p + '-input)}.' + p + '-nav-btn-active{border-color:var(--' + p + '-accent);background:var(--' + p + '-accent);color:#fff}',
+        '.' + p + '-sticky-bar{position:sticky;bottom:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px;border:1px solid var(--' + p + '-accent);background:var(--dsw-alias-bg-layer-1,var(--' + p + '-bg));box-shadow:0 4px 16px rgba(0,0,0,.2)}.' + p + '-sticky-info,.' + p + '-sticky-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
+        '.' + p + '-card{border:1px solid var(--' + p + '-border);border-radius:10px;background:var(--' + p + '-bg);padding:12px 14px;display:flex;flex-direction:column;gap:10px}.' + p + '-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}',
+        '.' + p + '-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}.' + p + '-subtitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit);margin-top:4px}.' + p + '-hint{font-size:12px;color:var(--' + p + '-muted);margin:0;line-height:1.5}',
+        '.' + p + '-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.' + p + '-grow{flex:1;min-width:0}.' + p + '-list{display:flex;flex-direction:column;gap:8px}.' + p + '-item{border:1px solid var(--' + p + '-border);border-radius:8px;padding:9px 11px;background:var(--' + p + '-input);display:flex;flex-direction:column;gap:6px}',
+        '.' + p + '-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.' + p + '-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.' + p + '-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}@media (max-width:560px){.' + p + '-grid2,.' + p + '-grid3,.' + p + '-grid4{grid-template-columns:1fr}.' + p + '-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+        '.' + p + '-field{display:flex;flex-direction:column;gap:4px}.' + p + '-label{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary,inherit)}.' + p + '-input,.' + p + '-select,.' + p + '-textarea{width:100%;border:1px solid var(--' + p + '-border);border-radius:7px;background:var(--' + p + '-input);color:inherit;font:inherit;font-size:12px;padding:7px 9px;min-height:34px}.' + p + '-textarea{min-height:68px;resize:vertical;line-height:1.5}.' + p + '-input:focus,.' + p + '-select:focus,.' + p + '-textarea:focus{outline:none;border-color:var(--' + p + '-accent)}.' + p + '-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}',
+        '.' + p + '-btn{border:1px solid var(--' + p + '-border);background:var(--' + p + '-input);color:inherit;border-radius:7px;padding:6px 12px;min-height:32px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.' + p + '-btn:hover:not(:disabled){border-color:var(--' + p + '-accent)}.' + p + '-btn:disabled{opacity:.5;cursor:default}.' + p + '-btn-primary{background:var(--' + p + '-accent);border-color:var(--' + p + '-accent);color:#fff}.' + p + '-btn-danger{color:var(--' + p + '-err);border-color:rgba(220,38,38,.35)}.' + p + '-btn-sm{padding:4px 9px;min-height:26px;font-size:11px}',
+        '.' + p + '-dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;flex:none;display:inline-block}.' + p + '-dot-on{background:var(--' + p + '-ok);box-shadow:0 0 0 3px rgba(22,163,74,.2)}',
+        '.' + p + '-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid var(--' + p + '-border);background:var(--' + p + '-input);color:var(--' + p + '-muted)}.' + p + '-badge-ok{color:var(--' + p + '-ok);border-color:rgba(22,163,74,.38);background:rgba(22,163,74,.1)}.' + p + '-badge-warn{color:var(--' + p + '-warn);border-color:rgba(217,119,6,.42);background:rgba(217,119,6,.1)}.' + p + '-badge-err{color:var(--' + p + '-err);border-color:rgba(220,38,38,.4);background:rgba(220,38,38,.1)}.' + p + '-badge-accent{color:var(--' + p + '-accent);border-color:rgba(57,100,254,.38);background:rgba(57,100,254,.1)}',
+        '.' + p + '-banner{border-radius:9px;padding:10px 12px;border:1px solid var(--' + p + '-border);display:flex;flex-direction:column;gap:6px}.' + p + '-banner-ok{border-color:rgba(22,163,74,.35);background:rgba(22,163,74,.07)}.' + p + '-banner-warn{border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.1)}.' + p + '-banner-info{border-color:var(--' + p + '-border);background:var(--' + p + '-bg)}',
+        '.' + p + '-kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.' + p + '-kv{padding:7px 9px;border-radius:7px;background:var(--' + p + '-input);border:1px solid var(--' + p + '-border);display:flex;flex-direction:column;gap:2px}.' + p + '-kv-k{font-size:11px;color:var(--' + p + '-muted)}.' + p + '-kv-v{font-size:12px;font-weight:500;word-break:break-all}',
+        '.' + p + '-tabs{display:flex;flex-wrap:wrap;gap:6px}.' + p + '-tab{border:1px solid var(--' + p + '-border);background:var(--' + p + '-bg);color:inherit;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}.' + p + '-tab-active{border-color:var(--' + p + '-accent);background:var(--' + p + '-accent);color:#fff}',
+        '.' + p + '-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}.' + p + '-switch{position:relative;width:36px;height:20px;border-radius:10px;border:0;background:rgba(128,128,128,.35);cursor:pointer;flex:none;padding:0;transition:background .15s}.' + p + '-switch-on{background:var(--' + p + '-accent)}.' + p + '-switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;display:block}.' + p + '-switch-on span{left:18px}',
+        '.' + p + '-msg{font-size:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--' + p + '-border);background:var(--' + p + '-input);word-break:break-word}.' + p + '-msg-ok{color:var(--' + p + '-ok);border-color:rgba(22,163,74,.38)}.' + p + '-msg-warn{color:var(--' + p + '-warn);border-color:rgba(217,119,6,.42)}.' + p + '-msg-err{color:var(--' + p + '-err);border-color:rgba(220,38,38,.4)}',
+        '.' + p + '-details{border-top:1px solid var(--' + p + '-border);padding-top:8px}.' + p + '-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit);padding:4px 0}',
+        '.' + p + '-error-boundary{border:1px solid rgba(220,38,38,.45);border-radius:10px;padding:14px;background:rgba(220,38,38,.08);color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:8px}.' + p + '-error-title{font-size:14px;font-weight:600;color:var(--dsw-alias-state-error-primary,#dc2626)}.' + p + '-error-detail{font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}',
+      ].join('');
+
+      function injectStyle(ctx, extraCss) {
+        if (typeof document === 'undefined') return;
+        const mount = () => {
+          if (document.querySelector('style[data-plugin-css="' + cssId + '"]')) return () => {};
+          const style = document.createElement('style');
+          style.setAttribute('data-plugin', cssId);
+          style.setAttribute('data-plugin-css', cssId);
+          style.textContent = extraCss ? (baseCss + String(extraCss)) : baseCss;
+          document.head.appendChild(style);
+          return () => style.remove();
+        };
+        if (ctx && typeof ctx.effect === 'function') ctx.effect(mount, cssId + ': styles');
+        else mount();
+      }
+
+      async function apiRequest(path, options) {
+        const opts = Object.assign({ credentials: 'same-origin' }, options || {});
+        const res = await fetch(apiBase + path, opts);
+        let data = null;
+        const ct = res.headers && typeof res.headers.get === 'function' ? String(res.headers.get('content-type') || '') : '';
+        if (ct.includes('application/json')) {
+          data = await res.json().catch(() => null);
+        } else {
+          const text = await res.text().catch(() => '');
+          try { data = text ? JSON.parse(text) : null; } catch { data = text ? { error: text.slice(0, 200) } : null; }
+        }
+        if (!res.ok || (data && data.ok === false)) {
+          const why = (data && data.error) ? String(data.error)
+            : res.status === 401 ? '未登录或无权限'
+            : res.status === 403 ? '请求被安全策略拦截'
+            : 'HTTP ' + res.status;
+          const err = new Error(why);
+          err.status = res.status;
+          err.payload = data;
+          throw err;
+        }
+        return data || {};
+      }
+
+      const apiGet = (path) => apiRequest(path, { method: 'GET' });
+      const apiPost = (path, body) => apiRequest(path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}),
+      });
+      const apiDelete = (path) => apiRequest(path, { method: 'DELETE' });
+
+      class ErrorBoundary extends React.Component {
+        constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+        static getDerivedStateFromError(error) { return { hasError: true, error: error || new Error('界面渲染异常') }; }
+        componentDidCatch(error, info) {
+          if (typeof console !== 'undefined' && typeof console.error === 'function') console.error('[' + tag + '] UI render error:', error, info);
+        }
+        render() {
+          if (!this.state.hasError) return this.props.children;
+          const detail = this.state.error && this.state.error.message ? String(this.state.error.message) : String(this.state.error || '未知错误');
+          return h('div', { className: p + '-error-boundary', role: 'alert' },
+            h('div', { className: p + '-error-title' }, (this.props.title || fallbackTitle) + ' 面板渲染出错'),
+            h('div', { className: p + '-hint' }, '错误已隔离，不会影响 DSH 其他设置页。'),
+            h('div', { className: p + '-error-detail' }, detail),
+            h('div', { className: p + '-row' },
+              h('button', { type: 'button', className: p + '-btn', onClick: () => this.setState({ hasError: false, error: null }) }, '重试渲染')));
+        }
+      }
+
+      function SwitchControl(props) {
+        return h('button', {
+          type: 'button', role: 'switch', 'aria-checked': props.checked ? 'true' : 'false',
+          className: p + '-switch' + (props.checked ? ' ' + p + '-switch-on' : ''),
+          disabled: Boolean(props.disabled),
+          onClick: () => !props.disabled && props.onChange(!props.checked),
+        }, h('span'));
+      }
+
+      function StickySaveBar(props) {
+        const count = Number(props && props.dirtyCount) || 0;
+        if (count <= 0) return null;
+        const saving = Boolean(props.saving);
+        return h('div', { className: p + '-sticky-bar', 'data-section': 'sticky-save-bar' },
+          h('div', { className: p + '-sticky-info' },
+            h('span', { className: p + '-badge ' + p + '-badge-accent' }, count + ' 项未保存'),
+            props.note ? h('span', { className: p + '-hint' }, String(props.note)) : null),
+          h('div', { className: p + '-sticky-actions' },
+            h('button', { type: 'button', className: p + '-btn ' + p + '-btn-primary', disabled: saving || Boolean(props.disabled), onClick: props.onSave },
+              saving ? (props.savingLabel || '保存中...') : (props.saveLabel || '立即保存')),
+            h('button', { type: 'button', className: p + '-btn', disabled: saving, onClick: props.onDiscard }, props.discardLabel || '放弃修改')));
+      }
+
+      return { prefix: p, baseCss, injectStyle, apiRequest, apiGet, apiPost, apiDelete, ErrorBoundary, SwitchControl, StickySaveBar };
+    }
+
     const PLUGIN_ID = 'yunxi-qq-media';
     const API_BASE = '/api/yunxi-qq-media';
 
@@ -33,99 +160,52 @@ window.__ModuleLoader__.load({
     const ALLOWED_KEY_SET = new Set(MEDIA_ALLOWED_KEYS);
     const ENV_NAME_RE = /^FISH_[A-Z0-9_]+$/;
 
-    const CSS = [
-      '.yqm-root{width:100%;max-width:820px;display:flex;flex-direction:column;gap:14px;padding:2px 0 18px;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);--yqm-accent:var(--dsw-alias-state-business-primary,#3964fe);--yqm-border:var(--dsw-alias-border-l2,rgba(128,128,128,.24));--yqm-bg:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.06));--yqm-input:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.1));--yqm-muted:var(--dsw-alias-label-tertiary,#8b95a5);--yqm-ok:#16a34a;--yqm-warn:#d97706;--yqm-err:var(--dsw-alias-state-error-primary,#dc2626)}',
-      '.yqm-root *{box-sizing:border-box;min-width:0}',
-      '.yqm-card{border:1px solid var(--yqm-border);border-radius:10px;background:var(--yqm-bg);padding:12px 14px;display:flex;flex-direction:column;gap:10px}',
-      '.yqm-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}',
-      '.yqm-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}',
-      '.yqm-subtitle{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,inherit);margin-top:4px}',
-      '.yqm-hint{font-size:12px;color:var(--yqm-muted);margin:0;line-height:1.5}',
-      '.yqm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
-      '.yqm-grow{flex:1;min-width:0}',
-      '.yqm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}',
-      '.yqm-grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}',
-      '.yqm-grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}',
-      '@media (max-width:560px){.yqm-grid2,.yqm-grid3,.yqm-grid4{grid-template-columns:1fr}}',
-      '.yqm-field{display:flex;flex-direction:column;gap:4px}',
-      '.yqm-label{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary,inherit)}',
-      '.yqm-input,.yqm-select,.yqm-textarea{width:100%;border:1px solid var(--yqm-border);border-radius:7px;background:var(--yqm-input);color:inherit;font:inherit;font-size:12px;padding:7px 9px;min-height:34px}',
-      '.yqm-textarea{min-height:66px;resize:vertical;line-height:1.5}',
-      '.yqm-input:focus,.yqm-select:focus,.yqm-textarea:focus{outline:none;border-color:var(--yqm-accent)}',
-      '.yqm-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}',
-      '.yqm-btn{border:1px solid var(--yqm-border);background:var(--yqm-input);color:inherit;border-radius:7px;padding:6px 12px;min-height:32px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}',
-      '.yqm-btn:hover:not(:disabled){border-color:var(--yqm-accent)}',
-      '.yqm-btn:disabled{opacity:.5;cursor:default}',
-      '.yqm-btn-primary{background:var(--yqm-accent);border-color:var(--yqm-accent);color:#fff}',
-      '.yqm-btn-danger{color:var(--yqm-err);border-color:rgba(220,38,38,.35)}',
-      '.yqm-btn-sm{padding:4px 9px;min-height:26px;font-size:11px}',
-      '.yqm-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid var(--yqm-border);background:var(--yqm-input);color:var(--yqm-muted)}',
-      '.yqm-badge-ok{color:var(--yqm-ok);border-color:rgba(22,163,74,.38);background:rgba(22,163,74,.1)}',
-      '.yqm-badge-warn{color:var(--yqm-warn);border-color:rgba(217,119,6,.42);background:rgba(217,119,6,.1)}',
-      '.yqm-badge-err{color:var(--yqm-err);border-color:rgba(220,38,38,.4);background:rgba(220,38,38,.1)}',
-      '.yqm-badge-accent{color:var(--yqm-accent);border-color:rgba(57,100,254,.38);background:rgba(57,100,254,.1)}',
-      '.yqm-kv{padding:7px 9px;border-radius:7px;background:var(--yqm-input);border:1px solid var(--yqm-border);display:flex;flex-direction:column;gap:2px}',
-      '.yqm-kv-k{font-size:11px;color:var(--yqm-muted)}',
-      '.yqm-kv-v{font-size:12px;font-weight:500;word-break:break-all}',
-      '.yqm-list{display:flex;flex-direction:column;gap:8px}',
-      '.yqm-item{border:1px solid var(--yqm-border);border-radius:8px;padding:9px 11px;background:var(--yqm-input);display:flex;flex-direction:column;gap:6px}',
-      '.yqm-voice-card{border:1px solid var(--yqm-border);border-radius:8px;padding:9px;background:var(--yqm-input);display:flex;flex-direction:column;gap:7px}',
-      '.yqm-voice-card-default{border-color:var(--yqm-accent)}',
-      '.yqm-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}',
-      '.yqm-switch{position:relative;width:36px;height:20px;border-radius:10px;border:0;background:rgba(128,128,128,.35);cursor:pointer;flex:none;padding:0;transition:background .15s}',
-      '.yqm-switch-on{background:var(--yqm-accent)}',
-      '.yqm-switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;display:block}',
-      '.yqm-switch-on span{left:18px}',
-      '.yqm-msg{font-size:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--yqm-border);background:var(--yqm-input);word-break:break-word}',
-      '.yqm-msg-ok{color:var(--yqm-ok);border-color:rgba(22,163,74,.38)}',
-      '.yqm-msg-warn{color:var(--yqm-warn);border-color:rgba(217,119,6,.42)}',
-      '.yqm-msg-err{color:var(--yqm-err);border-color:rgba(220,38,38,.4)}',
-      '.yqm-sticker-scroll{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:2px}',
-      '.yqm-tag{font-size:11px;padding:1px 6px;border-radius:5px;border:1px solid var(--yqm-border);background:var(--yqm-bg);color:var(--yqm-muted)}',
-      '.yqm-error-boundary{border:1px solid rgba(220,38,38,.45);border-radius:10px;padding:14px;background:rgba(220,38,38,.08);color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:8px}',
-      '.yqm-error-title{font-size:14px;font-weight:600;color:var(--dsw-alias-state-error-primary,#dc2626)}',
-      '.yqm-error-detail{font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}',
-    ].join('');
+    const BOOL_KEYS = new Set([
+      'autoNormalizeVolume',
+      'enableReminderDebounce',
+      'imageRatePrivateUnlimited',
+    ]);
 
-    async function apiRequest(path, options) {
-      const opts = Object.assign({ credentials: 'same-origin' }, options || {});
-      const res = await fetch(API_BASE + path, opts);
-      let data = null;
-      const contentType = res.headers && typeof res.headers.get === 'function'
-        ? String(res.headers.get('content-type') || '')
-        : '';
-      if (contentType.includes('application/json')) {
-        data = await res.json().catch(() => null);
-      } else {
-        const text = await res.text().catch(() => '');
-        try {
-          data = text ? JSON.parse(text) : null;
-        } catch {
-          data = text ? { error: text.slice(0, 200) } : null;
-        }
-      }
-      if (!res.ok || (data && data.ok === false)) {
-        const why = (data && data.error)
-          ? String(data.error)
-          : res.status === 401
-            ? '未登录或无权限'
-            : res.status === 403
-              ? '请求被安全策略拦截'
-              : 'HTTP ' + res.status;
-        const err = new Error(why);
-        err.status = res.status;
-        err.payload = data;
-        throw err;
-      }
-      return data || {};
-    }
+    const NUM_KEYS = new Set([
+      'targetLoudnessDb',
+      'fishTimeoutMs',
+      'fishMaxRetries',
+      'localTtsTimeoutMs',
+      'reminderCooldownTurns',
+      'reminderRefreshTurns',
+      'imageRateGroupGapSec',
+      'imageRateGroupMaxPerHour',
+      'maxTtsCacheFiles',
+      'maxGeneratedImages',
+      'maxPrivateTtsCacheFiles',
+      'maxGroupTtsCacheFiles',
+      'maxPrivateGeneratedImages',
+      'maxGroupGeneratedImages',
+    ]);
 
-    const apiGet = (path) => apiRequest(path, { method: 'GET' });
-    const apiPost = (path, body) => apiRequest(path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body || {}),
+    const MEDIA_TABS = [
+      { id: 'overview', label: '总览与体检' },
+      { id: 'tts', label: '语音与音色' },
+      { id: 'stickers', label: '表情包库' },
+      { id: 'limits', label: '限流与缓存' },
+    ];
+
+    const UI = createUiPrimitives({
+      React,
+      prefix: 'yqm',
+      styleId: PLUGIN_ID,
+      pluginId: PLUGIN_ID,
+      apiBase: API_BASE,
+      defaultTitle: 'QQ 富媒体',
     });
+    const {
+      injectStyle,
+      apiGet,
+      apiPost,
+      ErrorBoundary,
+      SwitchControl,
+      StickySaveBar,
+    } = UI;
 
     function normalizeVoices(list) {
       if (!Array.isArray(list)) return [];
@@ -148,55 +228,662 @@ window.__ModuleLoader__.load({
       return d.toLocaleString();
     }
 
-    class ErrorBoundary extends React.Component {
-      constructor(props) {
-        super(props);
-        this.state = { hasError: false, error: null };
-      }
-
-      static getDerivedStateFromError(error) {
-        return { hasError: true, error: error || new Error('界面渲染异常') };
-      }
-
-      componentDidCatch(error, info) {
-        if (typeof console !== 'undefined' && typeof console.error === 'function') {
-          console.error('[yunxi-qq-media] UI render error:', error, info);
+    function computeDirtyState(draft, effective, voicesDraft) {
+      const eff = effective && typeof effective === 'object' ? effective : {};
+      const scalarKeys = [];
+      const rawKeys = Object.keys(draft || {});
+      for (let i = 0; i < rawKeys.length; i += 1) {
+        const k = rawKeys[i];
+        if (!ALLOWED_KEY_SET.has(k) || k === 'fishVoices') continue;
+        const raw = draft[k];
+        const base = eff[k];
+        if (BOOL_KEYS.has(k)) {
+          if (Boolean(raw) !== Boolean(base)) scalarKeys.push(k);
+        } else if (NUM_KEYS.has(k)) {
+          const nextStr = String(raw == null ? '' : raw).trim();
+          const baseStr = String(base == null ? '' : base).trim();
+          if (nextStr !== baseStr) scalarKeys.push(k);
+        } else {
+          const nextStr = String(raw == null ? '' : raw);
+          const baseStr = String(base == null ? '' : base);
+          if (nextStr !== baseStr) scalarKeys.push(k);
         }
       }
-
-      render() {
-        if (this.state.hasError) {
-          const detail = this.state.error && this.state.error.message
-            ? String(this.state.error.message)
-            : String(this.state.error || '未知错误');
-          return h('div', { className: 'yqm-error-boundary', role: 'alert' },
-            h('div', { className: 'yqm-error-title' }, (this.props.title || 'QQ 富媒体') + ' 面板渲染出错'),
-            h('div', { className: 'yqm-hint' }, '错误已隔离，不会影响 DSH 其他设置页。'),
-            h('div', { className: 'yqm-error-detail' }, detail),
-            h('div', { className: 'yqm-row' },
-              h('button', {
-                type: 'button',
-                className: 'yqm-btn',
-                onClick: () => this.setState({ hasError: false, error: null }),
-              }, '重试渲染')));
-        }
-        return this.props.children;
+      let voicesDirty = false;
+      if (voicesDraft !== null) {
+        const baseNorm = JSON.stringify(normalizeVoices(eff.fishVoices));
+        const nextNorm = JSON.stringify(normalizeVoices(voicesDraft));
+        voicesDirty = nextNorm !== baseNorm;
       }
+      return {
+        scalarKeys,
+        voicesDirty,
+        dirtyCount: scalarKeys.length + (voicesDirty ? 1 : 0),
+      };
     }
 
-    function SwitchControl(props) {
-      return h('button', {
-        type: 'button',
-        role: 'switch',
-        'aria-checked': props.checked ? 'true' : 'false',
-        className: 'yqm-switch' + (props.checked ? ' yqm-switch-on' : ''),
-        disabled: Boolean(props.disabled),
-        onClick: () => !props.disabled && props.onChange(!props.checked),
-      }, h('span'));
+    const MEDIA_EXTRA_CSS = [
+      '.yqm-voice-card{border:1px solid var(--yqm-border);border-radius:8px;padding:9px;background:var(--yqm-input);display:flex;flex-direction:column;gap:7px}',
+      '.yqm-voice-card-default{border-color:var(--yqm-accent)}',
+      '.yqm-sticker-scroll{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:2px}',
+      '.yqm-tag{font-size:11px;padding:1px 6px;border-radius:5px;border:1px solid var(--yqm-border);background:var(--yqm-bg);color:var(--yqm-muted)}',
+      '.yqm-close-btn{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;line-height:1;padding:0 4px;opacity:.75}',
+      '.yqm-close-btn:hover{opacity:1}',
+    ].join('');
+
+    function OverviewHealthTab(props) {
+      const readonlyInfo = props.readonlyInfo || {};
+      const overridesData = props.overridesData || null;
+      const health = props.health || null;
+      const ttsBackend = props.ttsBackend || 'fish';
+
+      return h('div', { className: 'yqm-list', 'data-tab-panel': 'overview' },
+        h('div', { className: 'yqm-card', 'data-section': 'overview' },
+          h('div', { className: 'yqm-card-head' },
+            h('div', { className: 'yqm-title' },
+              h('span', null, '运行态与冷配置摘要'),
+              readonlyInfo.yunxiQqConnected
+                ? h('span', { className: 'yqm-badge yqm-badge-ok' }, 'QQ 通道已联动')
+                : h('span', { className: 'yqm-badge' }, 'QQ 通道未连接 / 独立模式')),
+            overridesData && overridesData.overridesPath
+              ? h('span', { className: 'yqm-hint yqm-mono' }, String(overridesData.overridesPath))
+              : null),
+          h('div', { className: 'yqm-grid3' },
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, 'ComfyUI 地址（冷配置）'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.comfyBaseUrl || '—')),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, 'Local TTS 地址（冷配置）'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.localTtsBaseUrl || '—')),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, 'Local TTS 模型'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.localTtsModel || '—'))),
+          h('div', { className: 'yqm-grid3' },
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '当前语音后端'),
+              h('span', { className: 'yqm-kv-v' }, ttsBackend === 'local' ? '本机 Qwen3-TTS (local)' : 'Fish Audio 云端 API (fish)')),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '缓存目录 (TTS / 生图)'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, (readonlyInfo.ttsOutputDir || '—') + ' · ' + (readonlyInfo.generatedImageDir || '—'))),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '表情包工作区'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.stickerWorkspaceDir || '—')))),
+
+        h('div', { className: 'yqm-card', 'data-section': 'health-check' },
+          h('div', { className: 'yqm-card-head' },
+            h('div', { className: 'yqm-title' },
+              h('span', null, '依赖连通性体检（ComfyUI & PixAI Tagger）'),
+              health
+                ? h('span', {
+                    className: 'yqm-badge ' + (health.comfyui && health.comfyui.ok && health.tagger && health.tagger.ok ? 'yqm-badge-ok' : 'yqm-badge-warn'),
+                  }, health.comfyui && health.comfyui.ok && health.tagger && health.tagger.ok ? '全部就绪' : '存在未就绪项')
+                : h('span', { className: 'yqm-badge' }, '尚未检测')),
+            health && health.checkedAt
+              ? h('span', { className: 'yqm-hint' }, '检测时间：' + formatTime(health.checkedAt))
+              : null),
+          !health
+            ? h('p', { className: 'yqm-hint' }, '点击顶部状态栏的“立即检测”按需探测 ComfyUI HTTP 连通性、PixAI Tagger Python 环境与脚本状态，以及 TTS / QQ 通道状态。')
+            : h('div', { className: 'yqm-grid2' },
+                h('div', { className: 'yqm-item' },
+                  h('div', { className: 'yqm-card-head' },
+                    h('strong', null, 'ComfyUI 服务'),
+                    h('span', {
+                      className: 'yqm-badge ' + (health.comfyui && health.comfyui.ok ? 'yqm-badge-ok' : 'yqm-badge-err'),
+                    }, health.comfyui && health.comfyui.ok ? '在线就绪' : '不可达')),
+                  h('span', { className: 'yqm-hint yqm-mono' }, (health.comfyui && health.comfyui.url) || '—'),
+                  health.comfyui && health.comfyui.ok
+                    ? h('span', { className: 'yqm-hint' },
+                        'HTTP ' + String(health.comfyui.status || 200) + ' · 延迟 ' + String(health.comfyui.latencyMs || 0) + ' ms')
+                    : h('span', { className: 'yqm-hint' }, '错误：' + String((health.comfyui && health.comfyui.error) || '连接失败'))),
+                h('div', { className: 'yqm-item' },
+                  h('div', { className: 'yqm-card-head' },
+                    h('strong', null, 'PixAI Tagger & Anima 校验'),
+                    h('span', {
+                      className: 'yqm-badge ' + (health.tagger && health.tagger.ok ? 'yqm-badge-ok' : 'yqm-badge-err'),
+                    }, health.tagger && health.tagger.ok ? '环境就绪' : '缺失项')),
+                  h('span', { className: 'yqm-hint' },
+                    'Python: ' + (health.tagger && health.tagger.pythonExists ? (health.tagger.pythonVersion || '已找到') : '未找到')),
+                  h('span', { className: 'yqm-hint' },
+                    '打标脚本: ' + (health.tagger && health.tagger.taggerScriptExists ? '存在' : '缺失')
+                      + ' · 校验脚本: ' + (health.tagger && health.tagger.validatorScriptExists ? '存在' : '缺失')),
+                  health.tagger && health.tagger.error
+                    ? h('span', { className: 'yqm-hint' }, '详情：' + String(health.tagger.error))
+                    : null),
+                h('div', { className: 'yqm-item' },
+                  h('div', { className: 'yqm-card-head' },
+                    h('strong', null, 'TTS 引擎'),
+                    h('span', {
+                      className: 'yqm-badge ' + (health.tts && health.tts.ok ? 'yqm-badge-ok' : 'yqm-badge-warn'),
+                    }, health.tts && health.tts.ok ? '已就绪' : '待配置')),
+                  h('span', { className: 'yqm-hint' },
+                    '后端：' + String((health.tts && health.tts.backend) || '—')
+                      + ' · 凭据/端点：' + (health.tts && health.tts.configured ? '已配置' : '未配置')),
+                  health.tts && health.tts.detail
+                    ? h('span', { className: 'yqm-hint' }, String(health.tts.detail))
+                    : null),
+                h('div', { className: 'yqm-item' },
+                  h('div', { className: 'yqm-card-head' },
+                    h('strong', null, 'QQ 通道服务 (yunxiQq)'),
+                    h('span', {
+                      className: 'yqm-badge ' + (health.yunxiQq && health.yunxiQq.connected ? 'yqm-badge-ok' : 'yqm-badge'),
+                    }, health.yunxiQq && health.yunxiQq.connected
+                      ? '已挂载且在线'
+                      : (health.yunxiQq && health.yunxiQq.mounted ? '已挂载未连 WS' : '未挂载（独立模式）')))))));
+    }
+
+    function TtsVoicesTab(props) {
+      const getVal = props.getVal;
+      const setVal = props.setVal;
+      const currentVoices = props.currentVoices || [];
+      const defaultVoiceId = props.defaultVoiceId || '';
+      const credential = props.credential || null;
+      const targetCredEnv = props.targetCredEnv || 'FISH_AUDIO_API_KEY';
+      const secretInput = props.secretInput || '';
+      const busyKey = props.busyKey || '';
+      const backend = String(getVal('ttsBackend', 'fish'));
+      const isLocal = backend === 'local';
+
+      return h('div', { className: 'yqm-list', 'data-tab-panel': 'tts' },
+        h('div', { className: 'yqm-card', 'data-section': 'tts-config' },
+          h('div', { className: 'yqm-card-head' },
+            h('div', { className: 'yqm-title' },
+              h('span', null, 'TTS 后端与语音参数'),
+              h('span', { className: 'yqm-badge yqm-badge-accent' }, isLocal ? '本机 Qwen3-TTS' : 'Fish Audio S3')),
+            h('span', { className: 'yqm-hint' }, '按后端自动展开对应参数')),
+
+          h('label', { className: 'yqm-field' },
+            h('span', { className: 'yqm-label' }, 'TTS 后端引擎 (ttsBackend)'),
+            h('select', {
+              className: 'yqm-select',
+              'data-field': 'ttsBackend',
+              value: backend,
+              onChange: (e) => setVal('ttsBackend', e.target.value),
+            },
+              h('option', { value: 'fish' }, 'Fish Audio 云端 API (fish)'),
+              h('option', { value: 'local' }, '本机 Qwen3-TTS (local)'))),
+
+          !isLocal
+            ? h('div', { className: 'yqm-list', 'data-tts-section': 'fish' },
+                h('div', { className: 'yqm-grid2' },
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, 'Fish 模型 (fishModel)'),
+                    h('input', {
+                      className: 'yqm-input yqm-mono',
+                      type: 'text',
+                      value: String(getVal('fishModel', 's3-pro-free')),
+                      onChange: (e) => setVal('fishModel', e.target.value),
+                    })),
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, '默认音色 ID (fishDefaultVoiceId)'),
+                    h('input', {
+                      className: 'yqm-input yqm-mono',
+                      'data-field': 'fishDefaultVoiceId',
+                      type: 'text',
+                      placeholder: '留空或点击下方音色卡片“设为默认”',
+                      value: defaultVoiceId,
+                      onChange: (e) => setVal('fishDefaultVoiceId', e.target.value),
+                    }))),
+                h('div', { className: 'yqm-grid3' },
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, '凭据环境变量名 (fishApiKeyEnv)'),
+                    h('input', {
+                      className: 'yqm-input yqm-mono',
+                      type: 'text',
+                      placeholder: 'FISH_AUDIO_API_KEY（需以 FISH_ 开头）',
+                      value: String(getVal('fishApiKeyEnv', 'FISH_AUDIO_API_KEY')),
+                      onChange: (e) => setVal('fishApiKeyEnv', e.target.value),
+                    })),
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, '输出音频格式 (fishFormat)'),
+                    h('select', {
+                      className: 'yqm-select',
+                      value: String(getVal('fishFormat', 'wav')),
+                      onChange: (e) => setVal('fishFormat', e.target.value),
+                    },
+                      h('option', { value: 'wav' }, 'wav（支持纯 JS 响度均衡）'),
+                      h('option', { value: 'mp3' }, 'mp3（透传 volumeDb）'),
+                      h('option', { value: 'opus' }, 'opus（透传 volumeDb）'))),
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, '目标响度 (targetLoudnessDb)'),
+                    h('input', {
+                      className: 'yqm-input',
+                      type: 'number',
+                      min: '-28',
+                      max: '-10',
+                      step: '0.5',
+                      value: String(getVal('targetLoudnessDb', -17)),
+                      onChange: (e) => setVal('targetLoudnessDb', e.target.value),
+                    }))),
+                h('div', { className: 'yqm-toggle-row' },
+                  h('div', { className: 'yqm-grow' },
+                    h('div', { className: 'yqm-label' }, '启用自动响度归一化 (autoNormalizeVolume)'),
+                    h('div', { className: 'yqm-hint' }, 'WAV 模式下用纯 Node.js 自动拉齐多音色响度防止爆音')),
+                  h(SwitchControl, {
+                    checked: Boolean(getVal('autoNormalizeVolume', true)),
+                    onChange: (next) => setVal('autoNormalizeVolume', next),
+                  })),
+                h('div', { className: 'yqm-grid3' },
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, 'Fish 代理地址 (fishProxyUrl)'),
+                    h('input', {
+                      className: 'yqm-input yqm-mono',
+                      type: 'text',
+                      placeholder: 'http://127.0.0.1:7890（留空直连）',
+                      value: String(getVal('fishProxyUrl', '')),
+                      onChange: (e) => setVal('fishProxyUrl', e.target.value),
+                    })),
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, 'Fish 超时 (fishTimeoutMs)'),
+                    h('input', {
+                      className: 'yqm-input',
+                      type: 'number',
+                      min: '5000',
+                      max: '180000',
+                      value: String(getVal('fishTimeoutMs', 45000)),
+                      onChange: (e) => setVal('fishTimeoutMs', e.target.value),
+                    })),
+                  h('label', { className: 'yqm-field' },
+                    h('span', { className: 'yqm-label' }, '429 最大重试次数 (fishMaxRetries)'),
+                    h('input', {
+                      className: 'yqm-input',
+                      type: 'number',
+                      min: '0',
+                      max: '5',
+                      value: String(getVal('fishMaxRetries', 2)),
+                      onChange: (e) => setVal('fishMaxRetries', e.target.value),
+                    }))))
+            : h('div', { className: 'yqm-grid2', 'data-tts-section': 'local' },
+                h('label', { className: 'yqm-field' },
+                  h('span', { className: 'yqm-label' }, 'Local TTS 默认声线指令 (localTtsDefaultInstructions)'),
+                  h('textarea', {
+                    className: 'yqm-textarea',
+                    'data-field': 'localTtsDefaultInstructions',
+                    placeholder: '描述本机 Qwen3-TTS 的默认语气与音色特征',
+                    value: String(getVal('localTtsDefaultInstructions', '')),
+                    onChange: (e) => setVal('localTtsDefaultInstructions', e.target.value),
+                  })),
+                h('label', { className: 'yqm-field' },
+                  h('span', { className: 'yqm-label' }, 'Local TTS 超时 (localTtsTimeoutMs)'),
+                  h('input', {
+                    className: 'yqm-input',
+                    'data-field': 'localTtsTimeoutMs',
+                    type: 'number',
+                    min: '10000',
+                    max: '600000',
+                    value: String(getVal('localTtsTimeoutMs', 300000)),
+                    onChange: (e) => setVal('localTtsTimeoutMs', e.target.value),
+                  })))),
+
+        !isLocal
+          ? h('div', { className: 'yqm-card', 'data-section': 'fish-voices' },
+              h('div', { className: 'yqm-card-head' },
+                h('div', { className: 'yqm-title' },
+                  h('span', null, '动态多音色预设表'),
+                  h('span', { className: 'yqm-badge' }, String(currentVoices.length) + ' 个音色')),
+                h('button', {
+                  type: 'button',
+                  className: 'yqm-btn yqm-btn-sm',
+                  onClick: props.onAddVoice,
+                }, '+ 新增音色')),
+              h('p', { className: 'yqm-hint' }, '保存后后端将自动触发 reregisterTools()，AI 无需重启即可看到最新音色列表。'),
+              currentVoices.length === 0
+                ? h('p', { className: 'yqm-hint' }, '尚未配置预设音色，点击“+ 新增音色”添加。')
+                : h('div', { className: 'yqm-list' },
+                    currentVoices.map((v, idx) => {
+                      const isDefault = Boolean(v.referenceId && defaultVoiceId && v.referenceId === defaultVoiceId);
+                      return h('div', {
+                        key: String(idx),
+                        className: 'yqm-voice-card' + (isDefault ? ' yqm-voice-card-default' : ''),
+                      },
+                        h('div', { className: 'yqm-card-head' },
+                          h('div', { className: 'yqm-row' },
+                            h('strong', null, v.name || ('未命名音色 #' + (idx + 1))),
+                            isDefault ? h('span', { className: 'yqm-badge yqm-badge-accent' }, '当前默认') : null),
+                          h('div', { className: 'yqm-row' },
+                            h('button', {
+                              type: 'button',
+                              className: 'yqm-btn yqm-btn-sm',
+                              disabled: !v.referenceId || isDefault,
+                              onClick: () => setVal('fishDefaultVoiceId', v.referenceId),
+                            }, isDefault ? '已是默认' : '设为默认'),
+                            h('button', {
+                              type: 'button',
+                              className: 'yqm-btn yqm-btn-sm yqm-btn-danger',
+                              onClick: () => props.onRemoveVoice(idx),
+                            }, '删除'))),
+                        h('div', { className: 'yqm-grid3' },
+                          h('label', { className: 'yqm-field' },
+                            h('span', { className: 'yqm-label' }, '音色名称 (name)'),
+                            h('input', {
+                              className: 'yqm-input',
+                              type: 'text',
+                              placeholder: '例如：主声线',
+                              value: v.name,
+                              onChange: (e) => props.onUpdateVoice(idx, 'name', e.target.value),
+                            })),
+                          h('label', { className: 'yqm-field' },
+                            h('span', { className: 'yqm-label' }, 'Fish referenceId'),
+                            h('input', {
+                              className: 'yqm-input yqm-mono',
+                              type: 'text',
+                              placeholder: '<VOICE_REFERENCE_ID>',
+                              value: v.referenceId,
+                              onChange: (e) => props.onUpdateVoice(idx, 'referenceId', e.target.value),
+                            })),
+                          h('label', { className: 'yqm-field' },
+                            h('span', { className: 'yqm-label' }, '音量微调 (volumeDb)'),
+                            h('input', {
+                              className: 'yqm-input',
+                              type: 'number',
+                              min: '-12',
+                              max: '12',
+                              step: '0.5',
+                              value: String(v.volumeDb == null ? 0 : v.volumeDb),
+                              onChange: (e) => props.onUpdateVoice(idx, 'volumeDb', e.target.value),
+                            }))),
+                        h('label', { className: 'yqm-field' },
+                          h('span', { className: 'yqm-label' }, '风格与适用场景描述 (style)'),
+                          h('input', {
+                            className: 'yqm-input',
+                            type: 'text',
+                            placeholder: '向 AI 说明此声线的语气特点与适用场景',
+                            value: v.style,
+                            onChange: (e) => props.onUpdateVoice(idx, 'style', e.target.value),
+                          })));
+                    })))
+          : null,
+
+        h('div', { className: 'yqm-card', 'data-section': 'credential' },
+          h('div', { className: 'yqm-card-head' },
+            h('div', { className: 'yqm-title' },
+              h('span', null, '安全凭据托管（DSH credentials）'),
+              credential && credential.configured
+                ? h('span', { className: 'yqm-badge yqm-badge-ok' }, '已配置')
+                : h('span', { className: 'yqm-badge yqm-badge-warn' }, '未配置')),
+            h('button', {
+              type: 'button',
+              className: 'yqm-btn yqm-btn-sm',
+              onClick: props.onRefreshCredential,
+            }, '刷新凭据状态')),
+          h('p', { className: 'yqm-hint' },
+            '密钥仅通过 /api/yunxi-qq-media/credential 写入 ~/.dsh/.credentials.yaml，后端绝不回传明文，也绝不写入 overrides.json。'),
+          h('div', { className: 'yqm-grid3' },
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '凭据变量名 (envName)'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, targetCredEnv)),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '凭据来源 (source)'),
+              h('span', { className: 'yqm-kv-v' }, (credential && credential.source) || '未设置')),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '掩码预览 (masked)'),
+              h('span', { className: 'yqm-kv-v yqm-mono' }, (credential && credential.masked) || '—'))),
+          h('div', { className: 'yqm-row' },
+            h('input', {
+              className: 'yqm-input yqm-grow',
+              type: 'password',
+              autoComplete: 'new-password',
+              disabled: credential && credential.writable === false,
+              placeholder: credential && credential.configured
+                ? '输入新 Fish Audio API Key 以覆盖更新'
+                : '输入 Fish Audio API Key 写入 ~/.dsh/.credentials.yaml',
+              value: secretInput,
+              onChange: (e) => props.onSecretInputChange(e.target.value),
+            }),
+            h('button', {
+              type: 'button',
+              className: 'yqm-btn yqm-btn-primary',
+              disabled: busyKey === 'cred-set' || (credential && credential.writable === false) || !secretInput.trim(),
+              onClick: props.onSaveCredential,
+            }, busyKey === 'cred-set' ? '写入中...' : '安全写入凭据'),
+            h('button', {
+              type: 'button',
+              className: 'yqm-btn yqm-btn-danger',
+              disabled: busyKey === 'cred-unset' || (credential && credential.writable === false),
+              onClick: props.onClearCredential,
+            }, busyKey === 'cred-unset' ? '清除中...' : '清除凭据'))));
+    }
+
+    function StickersTab(props) {
+      const stickersData = props.stickersData || null;
+      const stickerQuery = props.stickerQuery || '';
+      const stickerFilter = props.stickerFilter || 'all';
+      const busyKey = props.busyKey || '';
+
+      const allStickers = Array.isArray(stickersData && stickersData.stickers) ? stickersData.stickers : [];
+      const missingCount = Number((stickersData && stickersData.missing) || 0);
+      const healableCount = Number((stickersData && stickersData.healable) || 0);
+      const hasIssues = missingCount > 0 || healableCount > 0;
+      const abnormalStickers = allStickers.filter((st) => !st.exists || Boolean(st.needsHeal));
+      const visibleStickers = stickerFilter === 'abnormal' ? abnormalStickers : allStickers;
+
+      return h('div', { className: 'yqm-list', 'data-tab-panel': 'stickers' },
+        h('div', { className: 'yqm-card', 'data-section': 'stickers' },
+          h('div', { className: 'yqm-card-head' },
+            h('div', { className: 'yqm-title' },
+              h('span', null, '表情包库概览与跨盘自愈'),
+              hasIssues
+                ? h('span', { className: 'yqm-badge yqm-badge-warn' },
+                    '存在缺失/待修复（缺失 ' + missingCount + ' · 可自愈 ' + healableCount + '）')
+                : h('span', { className: 'yqm-badge yqm-badge-ok' }, '路径完整')),
+            h('button', {
+              type: 'button',
+              'data-action': 'stickers-heal',
+              className: hasIssues ? 'yqm-btn yqm-btn-sm yqm-btn-primary' : 'yqm-btn yqm-btn-sm',
+              disabled: busyKey === 'stickers-heal',
+              onClick: props.onHealStickers,
+            }, busyKey === 'stickers-heal' ? '自愈中...' : '一键自愈 (healHashStickers)')),
+
+          h('div', { className: 'yqm-grid4' },
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '收藏总数'),
+              h('span', { className: 'yqm-kv-v' }, String((stickersData && stickersData.total) || 0))),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '文件存在'),
+              h('span', { className: 'yqm-kv-v' }, String((stickersData && stickersData.existing) || 0))),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '缺失/损坏路径'),
+              h('span', { className: 'yqm-kv-v' }, String(missingCount))),
+            h('div', { className: 'yqm-kv' },
+              h('span', { className: 'yqm-kv-k' }, '可自愈项'),
+              h('span', { className: 'yqm-kv-v' }, String(healableCount)))),
+
+          stickersData && stickersData.facesDir
+            ? h('p', { className: 'yqm-hint yqm-mono' }, '表情包目录：' + stickersData.facesDir)
+            : null,
+
+          h('form', { className: 'yqm-row', onSubmit: props.onSearchStickers },
+            h('input', {
+              className: 'yqm-input yqm-grow',
+              type: 'text',
+              placeholder: '按名称或标签筛选已收藏表情包...',
+              value: stickerQuery,
+              onChange: (e) => props.onStickerQueryChange(e.target.value),
+            }),
+            h('button', {
+              type: 'submit',
+              className: 'yqm-btn yqm-btn-sm',
+              disabled: busyKey === 'stickers-search',
+            }, busyKey === 'stickers-search' ? '筛选中...' : '筛选')),
+
+          h('div', { className: 'yqm-tabs', 'data-section': 'sticker-filter-pills' },
+            h('button', {
+              type: 'button',
+              'data-sticker-filter': 'all',
+              className: 'yqm-tab' + (stickerFilter === 'all' ? ' yqm-tab-active' : ''),
+              onClick: () => props.onStickerFilterChange('all'),
+            }, '全部 (' + allStickers.length + ')'),
+            h('button', {
+              type: 'button',
+              'data-sticker-filter': 'abnormal',
+              className: 'yqm-tab' + (stickerFilter === 'abnormal' ? ' yqm-tab-active' : ''),
+              onClick: () => props.onStickerFilterChange('abnormal'),
+            }, '仅看异常 (' + abnormalStickers.length + ')')),
+
+          visibleStickers.length === 0
+            ? h('p', { className: 'yqm-hint' },
+                stickerFilter === 'abnormal'
+                  ? '当前无路径缺失或待自愈的异常表情包。'
+                  : '当前没有匹配的表情包条目。')
+            : h('div', { className: 'yqm-sticker-scroll' },
+                visibleStickers.map((st, idx) => h('div', { key: (st.filename || st.name || '') + '-' + idx, className: 'yqm-item', 'data-sticker-item': st.name || st.filename || String(idx) },
+                  h('div', { className: 'yqm-card-head' },
+                    h('div', { className: 'yqm-row' },
+                      h('strong', null, st.name || st.filename || '未命名'),
+                      st.exists
+                        ? h('span', { className: 'yqm-badge yqm-badge-ok' }, '可用')
+                        : h('span', { className: 'yqm-badge yqm-badge-err' }, '路径缺失'),
+                      st.needsHeal
+                        ? h('span', { className: 'yqm-badge yqm-badge-warn' }, '待自愈')
+                        : null),
+                    st.at ? h('span', { className: 'yqm-hint' }, formatTime(st.at)) : null),
+                  st.summary ? h('div', { className: 'yqm-hint' }, String(st.summary)) : null,
+                  Array.isArray(st.tags) && st.tags.length > 0
+                    ? h('div', { className: 'yqm-row' },
+                        st.tags.map((tg, tIdx) => h('span', { key: String(tIdx), className: 'yqm-tag' }, String(tg))))
+                    : null,
+                  h('span', { className: 'yqm-hint yqm-mono' }, String(st.filename || st.path || '')))))));
+    }
+
+    function LimitsDebounceTab(props) {
+      const getVal = props.getVal;
+      const setVal = props.setVal;
+
+      return h('div', { className: 'yqm-list', 'data-tab-panel': 'limits' },
+        h('div', { className: 'yqm-card', 'data-section': 'rate-limits' },
+          h('div', { className: 'yqm-title' }, '发图限流策略'),
+          h('div', { className: 'yqm-toggle-row' },
+            h('div', { className: 'yqm-grow' },
+              h('div', { className: 'yqm-label' }, '私聊发图与表情包不限速 (imageRatePrivateUnlimited)'),
+              h('div', { className: 'yqm-hint' }, '开启后私聊不受群发图间隔与小时配额限制')),
+            h(SwitchControl, {
+              checked: Boolean(getVal('imageRatePrivateUnlimited', true)),
+              onChange: (next) => setVal('imageRatePrivateUnlimited', next),
+            })),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群发图最小间隔秒数 (imageRateGroupGapSec)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '0',
+                value: String(getVal('imageRateGroupGapSec', 30)),
+                onChange: (e) => setVal('imageRateGroupGapSec', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群每小时发图上限 (imageRateGroupMaxPerHour)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '0',
+                value: String(getVal('imageRateGroupMaxPerHour', 10)),
+                onChange: (e) => setVal('imageRateGroupMaxPerHour', e.target.value),
+              })))),
+
+        h('div', { className: 'yqm-card', 'data-section': 'cache-quotas' },
+          h('div', { className: 'yqm-title' }, '分会话语音与生图缓存配额'),
+          h('p', { className: 'yqm-hint' }, '按私聊/群聊会话子目录独立 LRU 裁剪，避免单一活跃群挤占私聊缓存。'),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '私聊语音缓存上限 (maxPrivateTtsCacheFiles)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxPrivateTtsCacheFiles', 30)),
+                onChange: (e) => setVal('maxPrivateTtsCacheFiles', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群聊语音缓存上限 (maxGroupTtsCacheFiles)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxGroupTtsCacheFiles', 15)),
+                onChange: (e) => setVal('maxGroupTtsCacheFiles', e.target.value),
+              }))),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '私聊生图归档上限 (maxPrivateGeneratedImages)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxPrivateGeneratedImages', 30)),
+                onChange: (e) => setVal('maxPrivateGeneratedImages', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '群聊生图归档上限 (maxGroupGeneratedImages)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '5',
+                max: '500',
+                value: String(getVal('maxGroupGeneratedImages', 15)),
+                onChange: (e) => setVal('maxGroupGeneratedImages', e.target.value),
+              }))),
+          h('details', { className: 'yqm-details', 'data-section': 'legacy-shared-quotas' },
+            h('summary', null, '高级：旧兜底 _shared 目录配额（兼容独立/未路由会话）'),
+            h('div', { className: 'yqm-grid2', style: { paddingTop: '8px' } },
+              h('label', { className: 'yqm-field' },
+                h('span', { className: 'yqm-label' }, '语音 _shared 兜底上限 (maxTtsCacheFiles)'),
+                h('input', {
+                  className: 'yqm-input',
+                  type: 'number',
+                  min: '0',
+                  max: '5000',
+                  value: String(getVal('maxTtsCacheFiles', 80)),
+                  onChange: (e) => setVal('maxTtsCacheFiles', e.target.value),
+                })),
+              h('label', { className: 'yqm-field' },
+                h('span', { className: 'yqm-label' }, '生图 _shared 兜底上限 (maxGeneratedImages)'),
+                h('input', {
+                  className: 'yqm-input',
+                  type: 'number',
+                  min: '0',
+                  max: '5000',
+                  value: String(getVal('maxGeneratedImages', 100)),
+                  onChange: (e) => setVal('maxGeneratedImages', e.target.value),
+                }))))),
+
+        h('div', { className: 'yqm-card', 'data-section': 'reminder-debounce' },
+          h('div', { className: 'yqm-title' }, '<system-reminder> 防抖门卫'),
+          h('div', { className: 'yqm-toggle-row' },
+            h('div', { className: 'yqm-grow' },
+              h('div', { className: 'yqm-label' }, '<system-reminder> 防抖门卫 (enableReminderDebounce)'),
+              h('div', { className: 'yqm-hint' }, '动态记忆完整快照 + 冷却节流，无变化或冷却期内跳过重复注入，保护 Prompt 缓存命中率')),
+            h(SwitchControl, {
+              checked: Boolean(getVal('enableReminderDebounce', true)),
+              onChange: (next) => setVal('enableReminderDebounce', next),
+            })),
+          h('div', { className: 'yqm-grid2' },
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '动态记忆刷新冷却轮数（0=每轮有变化即刷新） (reminderCooldownTurns)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '0',
+                max: '20',
+                value: String(getVal('reminderCooldownTurns', 3)),
+                onChange: (e) => setVal('reminderCooldownTurns', e.target.value),
+              })),
+            h('label', { className: 'yqm-field' },
+              h('span', { className: 'yqm-label' }, '强刷轮数间隔 (reminderRefreshTurns)'),
+              h('input', {
+                className: 'yqm-input',
+                type: 'number',
+                min: '1',
+                max: '200',
+                value: String(getVal('reminderRefreshTurns', 25)),
+                onChange: (e) => setVal('reminderRefreshTurns', e.target.value),
+              })))));
     }
 
     function MediaSettingsPanel() {
       const [loading, setLoading] = useState(true);
+      const [activeTab, setActiveTab] = useState('overview');
       const [overridesData, setOverridesData] = useState(null);
       const [draft, setDraft] = useState({});
       const [voicesDraft, setVoicesDraft] = useState(null);
@@ -204,6 +891,7 @@ window.__ModuleLoader__.load({
       const [secretInput, setSecretInput] = useState('');
       const [stickersData, setStickersData] = useState(null);
       const [stickerQuery, setStickerQuery] = useState('');
+      const [stickerFilter, setStickerFilter] = useState('all');
       const [health, setHealth] = useState(null);
       const [busyKey, setBusyKey] = useState('');
       const [feedback, setFeedback] = useState(null);
@@ -264,28 +952,23 @@ window.__ModuleLoader__.load({
         : normalizeVoices(effective.fishVoices);
 
       const updateVoice = (index, field, val) => {
-        const next = currentVoices.map((item, idx) => {
-          if (idx !== index) return item;
-          return Object.assign({}, item, { [field]: val });
-        });
+        const next = currentVoices.map((item, idx) => (idx === index
+          ? Object.assign({}, item, { [field]: val })
+          : item));
         setVoicesDraft(next);
       };
 
       const addVoice = () => {
-        setVoicesDraft(currentVoices.concat([{
-          name: '',
-          referenceId: '',
-          style: '',
-          volumeDb: 0,
-        }]));
+        setVoicesDraft(currentVoices.concat([{ name: '', referenceId: '', style: '', volumeDb: 0 }]));
       };
 
       const removeVoice = (index) => {
         setVoicesDraft(currentVoices.filter((_v, idx) => idx !== index));
       };
 
-      const dirtyScalarKeys = Object.keys(draft).filter((k) => ALLOWED_KEY_SET.has(k));
-      const hasUnsaved = dirtyScalarKeys.length > 0 || voicesDraft !== null;
+      const dirty = computeDirtyState(draft, effective, voicesDraft);
+      const dirtyCount = dirty.dirtyCount;
+      const hasUnsaved = dirtyCount > 0;
 
       const handleSaveOverrides = async () => {
         if (!hasUnsaved) {
@@ -293,35 +976,12 @@ window.__ModuleLoader__.load({
           return;
         }
         const payload = {};
-        const boolKeys = new Set([
-          'autoNormalizeVolume',
-          'enableReminderDebounce',
-          'imageRatePrivateUnlimited',
-        ]);
-        const numKeys = new Set([
-          'targetLoudnessDb',
-          'fishTimeoutMs',
-          'fishMaxRetries',
-          'localTtsTimeoutMs',
-          'reminderCooldownTurns',
-          'reminderRefreshTurns',
-          'imageRateGroupGapSec',
-          'imageRateGroupMaxPerHour',
-          'maxTtsCacheFiles',
-          'maxGeneratedImages',
-          'maxPrivateTtsCacheFiles',
-          'maxGroupTtsCacheFiles',
-          'maxPrivateGeneratedImages',
-          'maxGroupGeneratedImages',
-        ]);
-
-        for (let i = 0; i < dirtyScalarKeys.length; i += 1) {
-          const k = dirtyScalarKeys[i];
-          if (k === 'fishVoices') continue;
+        for (let i = 0; i < dirty.scalarKeys.length; i += 1) {
+          const k = dirty.scalarKeys[i];
           const raw = draft[k];
-          if (boolKeys.has(k)) {
+          if (BOOL_KEYS.has(k)) {
             payload[k] = Boolean(raw);
-          } else if (numKeys.has(k)) {
+          } else if (NUM_KEYS.has(k)) {
             const n = Number(raw);
             if (!Number.isFinite(n)) {
               setFeedback({ tone: 'warn', text: '字段 ' + k + ' 需要有效数字。' });
@@ -333,8 +993,8 @@ window.__ModuleLoader__.load({
           }
         }
 
-        if (voicesDraft !== null) {
-          const cleaned = voicesDraft
+        if (dirty.voicesDirty && voicesDraft !== null) {
+          payload.fishVoices = voicesDraft
             .map((v) => {
               const vol = Number(v.volumeDb);
               return {
@@ -345,7 +1005,6 @@ window.__ModuleLoader__.load({
               };
             })
             .filter((v) => v.name && v.referenceId);
-          payload.fishVoices = cleaned;
         }
 
         setBusyKey('save-overrides');
@@ -417,10 +1076,7 @@ window.__ModuleLoader__.load({
           const res = await apiPost('/credential', { envName: targetCredEnv, clear: true });
           setSecretInput('');
           setCredential(res);
-          setFeedback({
-            tone: 'ok',
-            text: '已通过 credentials.unset 清除凭据 ' + res.envName + '。',
-          });
+          setFeedback({ tone: 'ok', text: '已通过 credentials.unset 清除凭据 ' + res.envName + '。' });
         } catch (err) {
           setFeedback({ tone: 'err', text: '清除凭据失败：' + String(err.message || err) });
         } finally {
@@ -460,6 +1116,7 @@ window.__ModuleLoader__.load({
       const handleHealthCheck = async () => {
         setBusyKey('health');
         setFeedback(null);
+        setActiveTab('overview');
         try {
           const res = await apiPost('/health', {});
           setHealth(res);
@@ -483,584 +1140,114 @@ window.__ModuleLoader__.load({
             h('p', { className: 'yqm-hint' }, '正在加载 QQ 富媒体控制台数据...')));
       }
 
+      const ttsBackend = String(getVal('ttsBackend', 'fish'));
       const defaultVoiceId = String(getVal('fishDefaultVoiceId', ''));
-      const stickers = Array.isArray(stickersData && stickersData.stickers) ? stickersData.stickers : [];
       const missingCount = Number((stickersData && stickersData.missing) || 0);
       const healableCount = Number((stickersData && stickersData.healable) || 0);
+      const stickerIssues = missingCount + healableCount;
+
+      let tabContent = null;
+      if (activeTab === 'overview') {
+        tabContent = h(OverviewHealthTab, { readonlyInfo, overridesData, health, ttsBackend });
+      } else if (activeTab === 'tts') {
+        tabContent = h(TtsVoicesTab, {
+          getVal,
+          setVal,
+          currentVoices,
+          defaultVoiceId,
+          credential,
+          targetCredEnv,
+          secretInput,
+          busyKey,
+          onAddVoice: addVoice,
+          onRemoveVoice: removeVoice,
+          onUpdateVoice: updateVoice,
+          onRefreshCredential: () => loadCredential(targetCredEnv).catch(() => {}),
+          onSecretInputChange: setSecretInput,
+          onSaveCredential: handleSaveCredential,
+          onClearCredential: handleClearCredential,
+        });
+      } else if (activeTab === 'stickers') {
+        tabContent = h(StickersTab, {
+          stickersData,
+          stickerQuery,
+          stickerFilter,
+          busyKey,
+          onStickerQueryChange: setStickerQuery,
+          onStickerFilterChange: setStickerFilter,
+          onSearchStickers: handleSearchStickers,
+          onHealStickers: handleHealStickers,
+        });
+      } else {
+        tabContent = h(LimitsDebounceTab, { getVal, setVal });
+      }
 
       return h('div', { className: 'yqm-root', 'data-plugin-view': PLUGIN_ID },
-        /* 1. Overview + Feedback Banner */
-        h('div', { className: 'yqm-card', 'data-section': 'overview' },
-          h('div', { className: 'yqm-card-head' },
-            h('div', { className: 'yqm-title' },
-              h('span', null, 'QQ 富媒体控制台'),
-              readonlyInfo.yunxiQqConnected
-                ? h('span', { className: 'yqm-badge yqm-badge-ok' }, 'QQ 通道已联动')
-                : h('span', { className: 'yqm-badge' }, 'QQ 通道未连接 / 独立模式')),
-            h('div', { className: 'yqm-row' },
-              h('button', {
-                type: 'button',
-                className: 'yqm-btn yqm-btn-sm',
-                disabled: busyKey === 'refresh',
-                onClick: () => loadAll(false),
-              }, busyKey === 'refresh' ? '刷新中...' : '刷新状态'),
-              h('button', {
-                type: 'button',
-                className: 'yqm-btn yqm-btn-sm yqm-btn-primary',
-                disabled: busyKey === 'health',
-                onClick: handleHealthCheck,
-              }, busyKey === 'health' ? '体检中...' : 'ComfyUI / PixAI 连通性体检'))),
-          h('div', { className: 'yqm-grid3' },
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, 'ComfyUI 地址（冷配置）'),
-              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.comfyBaseUrl || '—')),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, 'Local TTS 地址（冷配置）'),
-              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.localTtsBaseUrl || '—')),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, 'Local TTS 模型'),
-              h('span', { className: 'yqm-kv-v yqm-mono' }, readonlyInfo.localTtsModel || '—'))),
-          feedback
-            ? h('div', {
-                className: 'yqm-msg ' + (feedback.tone === 'ok' ? 'yqm-msg-ok' : feedback.tone === 'warn' ? 'yqm-msg-warn' : 'yqm-msg-err'),
-                role: 'status',
-              }, feedback.text)
-            : null),
-
-        /* 2. Connectivity Health Check Panel */
-        h('div', { className: 'yqm-card', 'data-section': 'health-check' },
-          h('div', { className: 'yqm-card-head' },
-            h('div', { className: 'yqm-title' },
-              h('span', null, '依赖连通性体检（ComfyUI & PixAI Tagger）'),
-              health && health.checkedAt
-                ? h('span', { className: 'yqm-hint' }, '检测时间：' + formatTime(health.checkedAt))
-                : null),
+        h('div', { className: 'yqm-topbar', 'data-section': 'topbar' },
+          h('div', { className: 'yqm-topbar-main' },
+            h('span', { className: 'yqm-title' }, 'QQ 富媒体控制台'),
+            readonlyInfo.yunxiQqConnected
+              ? h('span', { className: 'yqm-badge yqm-badge-ok' }, 'QQ 通道已联动')
+              : h('span', { className: 'yqm-badge' }, '独立模式'),
+            h('span', { className: 'yqm-badge yqm-badge-accent' }, ttsBackend === 'local' ? 'Local TTS' : 'Fish TTS')),
+          h('div', { className: 'yqm-topbar-actions' },
             h('button', {
               type: 'button',
               className: 'yqm-btn yqm-btn-sm',
+              disabled: busyKey === 'refresh',
+              onClick: () => loadAll(false),
+            }, busyKey === 'refresh' ? '刷新中...' : '刷新状态'),
+            h('button', {
+              type: 'button',
+              'data-action': 'health-check',
+              className: 'yqm-btn yqm-btn-sm yqm-btn-primary',
               disabled: busyKey === 'health',
               onClick: handleHealthCheck,
-            }, busyKey === 'health' ? '检测中...' : '立即检测')),
-          !health
-            ? h('p', { className: 'yqm-hint' }, '按需点击“立即检测”探测 ComfyUI HTTP 连通性、PixAI Tagger Python 环境与脚本就绪状态，以及 TTS / QQ 通道状态。')
-            : h('div', { className: 'yqm-grid2' },
-                h('div', { className: 'yqm-item' },
-                  h('div', { className: 'yqm-card-head' },
-                    h('strong', null, 'ComfyUI 服务'),
-                    h('span', {
-                      className: 'yqm-badge ' + (health.comfyui && health.comfyui.ok ? 'yqm-badge-ok' : 'yqm-badge-err'),
-                    }, health.comfyui && health.comfyui.ok ? '在线就绪' : '不可达')),
-                  h('span', { className: 'yqm-hint yqm-mono' }, (health.comfyui && health.comfyui.url) || '—'),
-                  health.comfyui && health.comfyui.ok
-                    ? h('span', { className: 'yqm-hint' },
-                        'HTTP ' + String(health.comfyui.status || 200) + ' · 延迟 ' + String(health.comfyui.latencyMs || 0) + ' ms')
-                    : h('span', { className: 'yqm-hint' }, '错误：' + String((health.comfyui && health.comfyui.error) || '连接失败'))),
-                h('div', { className: 'yqm-item' },
-                  h('div', { className: 'yqm-card-head' },
-                    h('strong', null, 'PixAI Tagger & Anima 校验'),
-                    h('span', {
-                      className: 'yqm-badge ' + (health.tagger && health.tagger.ok ? 'yqm-badge-ok' : 'yqm-badge-err'),
-                    }, health.tagger && health.tagger.ok ? '环境就绪' : '缺失项')),
-                  h('span', { className: 'yqm-hint' },
-                    'Python: ' + (health.tagger && health.tagger.pythonExists ? (health.tagger.pythonVersion || '已找到') : '未找到')),
-                  h('span', { className: 'yqm-hint' },
-                    '打标脚本: ' + (health.tagger && health.tagger.taggerScriptExists ? '存在' : '缺失')
-                      + ' · 校验脚本: ' + (health.tagger && health.tagger.validatorScriptExists ? '存在' : '缺失')),
-                  health.tagger && health.tagger.error
-                    ? h('span', { className: 'yqm-hint' }, '详情：' + String(health.tagger.error))
-                    : null),
-                h('div', { className: 'yqm-item' },
-                  h('div', { className: 'yqm-card-head' },
-                    h('strong', null, 'TTS 引擎'),
-                    h('span', {
-                      className: 'yqm-badge ' + (health.tts && health.tts.ok ? 'yqm-badge-ok' : 'yqm-badge-warn'),
-                    }, health.tts && health.tts.ok ? '已就绪' : '待配置')),
-                  h('span', { className: 'yqm-hint' },
-                    '后端：' + String((health.tts && health.tts.backend) || '—')
-                      + ' · 凭据/端点：' + (health.tts && health.tts.configured ? '已配置' : '未配置')),
-                  health.tts && health.tts.detail
-                    ? h('span', { className: 'yqm-hint' }, String(health.tts.detail))
-                    : null),
-                h('div', { className: 'yqm-item' },
-                  h('div', { className: 'yqm-card-head' },
-                    h('strong', null, 'QQ 通道服务 (yunxiQq)'),
-                    h('span', {
-                      className: 'yqm-badge ' + (health.yunxiQq && health.yunxiQq.connected ? 'yqm-badge-ok' : 'yqm-badge'),
-                    }, health.yunxiQq && health.yunxiQq.connected
-                      ? '已挂载且在线'
-                      : (health.yunxiQq && health.yunxiQq.mounted ? '已挂载未连 WS' : '未挂载（独立模式）')))))),
+            }, busyKey === 'health' ? '检测中...' : '立即检测'))),
 
-        /* 3. Secure Credential Panel (DSH credentials store ONLY) */
-        h('div', { className: 'yqm-card', 'data-section': 'credential' },
-          h('div', { className: 'yqm-card-head' },
-            h('div', { className: 'yqm-title' },
-              h('span', null, '安全凭据托管（DSH credentials）'),
-              credential && credential.configured
-                ? h('span', { className: 'yqm-badge yqm-badge-ok' }, '已配置')
-                : h('span', { className: 'yqm-badge yqm-badge-warn' }, '未配置')),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-sm',
-              onClick: () => loadCredential(targetCredEnv).catch(() => {}),
-            }, '刷新凭据状态')),
-          h('p', { className: 'yqm-hint' },
-            '密钥仅通过 /api/yunxi-qq-media/credential 写入 ~/.dsh/.credentials.yaml，后端绝不回传明文，也绝不写入 overrides.json。'),
-          h('div', { className: 'yqm-grid3' },
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '凭据变量名 (envName)'),
-              h('span', { className: 'yqm-kv-v yqm-mono' }, targetCredEnv)),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '凭据来源 (source)'),
-              h('span', { className: 'yqm-kv-v' }, (credential && credential.source) || '未设置')),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '掩码预览 (masked)'),
-              h('span', { className: 'yqm-kv-v yqm-mono' }, (credential && credential.masked) || '—'))),
-          h('div', { className: 'yqm-row' },
-            h('input', {
-              className: 'yqm-input yqm-grow',
-              type: 'password',
-              autoComplete: 'new-password',
-              disabled: credential && credential.writable === false,
-              placeholder: credential && credential.configured
-                ? '输入新 Fish Audio API Key 以覆盖更新'
-                : '输入 Fish Audio API Key 写入 ~/.dsh/.credentials.yaml',
-              value: secretInput,
-              onChange: (e) => setSecretInput(e.target.value),
-            }),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-primary',
-              disabled: busyKey === 'cred-set' || (credential && credential.writable === false) || !secretInput.trim(),
-              onClick: handleSaveCredential,
-            }, busyKey === 'cred-set' ? '写入中...' : '安全写入凭据'),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-danger',
-              disabled: busyKey === 'cred-unset' || (credential && credential.writable === false),
-              onClick: handleClearCredential,
-            }, busyKey === 'cred-unset' ? '清除中...' : '清除凭据'))),
+        feedback
+          ? h('div', {
+              className: 'yqm-msg yqm-feedback ' + (feedback.tone === 'ok' ? 'yqm-msg-ok' : feedback.tone === 'warn' ? 'yqm-msg-warn' : 'yqm-msg-err'),
+              role: 'status',
+            },
+              h('span', { className: 'yqm-grow' }, feedback.text),
+              h('button', {
+                type: 'button',
+                className: 'yqm-close-btn',
+                'aria-label': '关闭提示',
+                onClick: () => setFeedback(null),
+              }, '×'))
+          : null,
 
-        /* 4. TTS Backend + Dynamic Multi-Voice Table + Rate/Cache/Debounce Hot Overrides */
-        h('div', { className: 'yqm-card', 'data-section': 'tts-and-overrides' },
-          h('div', { className: 'yqm-card-head' },
-            h('div', { className: 'yqm-title' },
-              h('span', null, 'TTS 语音与富媒体热调参'),
-              hasUnsaved
-                ? h('span', { className: 'yqm-badge yqm-badge-warn' }, '有未保存改动')
-                : h('span', { className: 'yqm-badge yqm-badge-ok' }, '已同步')),
-            overridesData && overridesData.overridesPath
-              ? h('span', { className: 'yqm-hint yqm-mono' }, String(overridesData.overridesPath))
-              : null),
+        h('div', { className: 'yqm-nav', role: 'tablist', 'aria-label': 'QQ 富媒体功能分区' },
+          MEDIA_TABS.map((tab) => h('button', {
+            key: tab.id,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': activeTab === tab.id ? 'true' : 'false',
+            'data-tab': tab.id,
+            className: 'yqm-nav-btn' + (activeTab === tab.id ? ' yqm-nav-btn-active' : ''),
+            onClick: () => setActiveTab(tab.id),
+          }, tab.id === 'stickers' && stickerIssues > 0 ? (tab.label + ' (' + stickerIssues + ')') : tab.label))),
 
-          h('div', { className: 'yqm-subtitle' }, 'TTS 后端与核心参数'),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'TTS 后端引擎 (ttsBackend)'),
-              h('select', {
-                className: 'yqm-select',
-                value: String(getVal('ttsBackend', 'fish')),
-                onChange: (e) => setVal('ttsBackend', e.target.value),
-              },
-                h('option', { value: 'fish' }, 'Fish Audio 云端 API (fish)'),
-                h('option', { value: 'local' }, '本机 Qwen3-TTS (local)'))),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'Fish 模型 (fishModel)'),
-              h('input', {
-                className: 'yqm-input yqm-mono',
-                type: 'text',
-                value: String(getVal('fishModel', 's3-pro-free')),
-                onChange: (e) => setVal('fishModel', e.target.value),
-              }))),
-          h('div', { className: 'yqm-grid3' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '凭据环境变量名 (fishApiKeyEnv)'),
-              h('input', {
-                className: 'yqm-input yqm-mono',
-                type: 'text',
-                placeholder: 'FISH_AUDIO_API_KEY（需以 FISH_ 开头）',
-                value: String(getVal('fishApiKeyEnv', 'FISH_AUDIO_API_KEY')),
-                onChange: (e) => setVal('fishApiKeyEnv', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '输出音频格式 (fishFormat)'),
-              h('select', {
-                className: 'yqm-select',
-                value: String(getVal('fishFormat', 'wav')),
-                onChange: (e) => setVal('fishFormat', e.target.value),
-              },
-                h('option', { value: 'wav' }, 'wav（支持纯 JS 响度均衡）'),
-                h('option', { value: 'mp3' }, 'mp3（透传 volumeDb）'),
-                h('option', { value: 'opus' }, 'opus（透传 volumeDb）'))),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '目标响度 (targetLoudnessDb)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '-28',
-                max: '-10',
-                step: '0.5',
-                value: String(getVal('targetLoudnessDb', -17)),
-                onChange: (e) => setVal('targetLoudnessDb', e.target.value),
-              }))),
-          h('div', { className: 'yqm-toggle-row' },
-            h('div', { className: 'yqm-grow' },
-              h('div', { className: 'yqm-label' }, '启用自动响度归一化 (autoNormalizeVolume)'),
-              h('div', { className: 'yqm-hint' }, 'WAV 模式下用纯 Node.js 自动拉齐多音色响度防止爆音')),
-            h(SwitchControl, {
-              checked: Boolean(getVal('autoNormalizeVolume', true)),
-              onChange: (next) => setVal('autoNormalizeVolume', next),
-            })),
-          h('div', { className: 'yqm-grid3' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'Fish 代理地址 (fishProxyUrl)'),
-              h('input', {
-                className: 'yqm-input yqm-mono',
-                type: 'text',
-                placeholder: 'http://127.0.0.1:7890（留空直连）',
-                value: String(getVal('fishProxyUrl', '')),
-                onChange: (e) => setVal('fishProxyUrl', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'Fish 超时 (fishTimeoutMs)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '5000',
-                max: '180000',
-                value: String(getVal('fishTimeoutMs', 45000)),
-                onChange: (e) => setVal('fishTimeoutMs', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '429 最大重试次数 (fishMaxRetries)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                max: '5',
-                value: String(getVal('fishMaxRetries', 2)),
-                onChange: (e) => setVal('fishMaxRetries', e.target.value),
-              }))),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'Local TTS 默认声线指令 (localTtsDefaultInstructions)'),
-              h('textarea', {
-                className: 'yqm-textarea',
-                placeholder: '描述本机 Qwen3-TTS 的默认语气与音色特征',
-                value: String(getVal('localTtsDefaultInstructions', '')),
-                onChange: (e) => setVal('localTtsDefaultInstructions', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, 'Local TTS 超时 (localTtsTimeoutMs)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '10000',
-                max: '600000',
-                value: String(getVal('localTtsTimeoutMs', 300000)),
-                onChange: (e) => setVal('localTtsTimeoutMs', e.target.value),
-              }),
-              h('span', { className: 'yqm-label', style: { marginTop: '6px' } }, '默认音色 ID (fishDefaultVoiceId)'),
-              h('input', {
-                className: 'yqm-input yqm-mono',
-                type: 'text',
-                placeholder: '留空或点击下方音色卡片“设为默认”',
-                value: defaultVoiceId,
-                onChange: (e) => setVal('fishDefaultVoiceId', e.target.value),
-              }))),
+        tabContent,
 
-          h('div', { className: 'yqm-card-head', style: { marginTop: '4px' } },
-            h('div', { className: 'yqm-subtitle', style: { marginTop: 0 } }, '动态多音色预设表（保存后自动刷新 qq_tts_speak 工具描述）'),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-sm',
-              onClick: addVoice,
-            }, '+ 新增音色')),
-          currentVoices.length === 0
-            ? h('p', { className: 'yqm-hint' }, '尚未配置预设音色，点击“+ 新增音色”添加。')
-            : h('div', { className: 'yqm-list' },
-                currentVoices.map((v, idx) => {
-                  const isDefault = Boolean(v.referenceId && defaultVoiceId && v.referenceId === defaultVoiceId);
-                  return h('div', {
-                    key: String(idx),
-                    className: 'yqm-voice-card' + (isDefault ? ' yqm-voice-card-default' : ''),
-                  },
-                    h('div', { className: 'yqm-card-head' },
-                      h('div', { className: 'yqm-row' },
-                        h('strong', null, v.name || ('未命名音色 #' + (idx + 1))),
-                        isDefault ? h('span', { className: 'yqm-badge yqm-badge-accent' }, '当前默认') : null),
-                      h('div', { className: 'yqm-row' },
-                        h('button', {
-                          type: 'button',
-                          className: 'yqm-btn yqm-btn-sm',
-                          disabled: !v.referenceId || isDefault,
-                          onClick: () => setVal('fishDefaultVoiceId', v.referenceId),
-                        }, isDefault ? '已是默认' : '设为默认'),
-                        h('button', {
-                          type: 'button',
-                          className: 'yqm-btn yqm-btn-sm yqm-btn-danger',
-                          onClick: () => removeVoice(idx),
-                        }, '删除'))),
-                    h('div', { className: 'yqm-grid3' },
-                      h('label', { className: 'yqm-field' },
-                        h('span', { className: 'yqm-label' }, '音色名称 (name)'),
-                        h('input', {
-                          className: 'yqm-input',
-                          type: 'text',
-                          placeholder: '例如：主声线',
-                          value: v.name,
-                          onChange: (e) => updateVoice(idx, 'name', e.target.value),
-                        })),
-                      h('label', { className: 'yqm-field' },
-                        h('span', { className: 'yqm-label' }, 'Fish referenceId'),
-                        h('input', {
-                          className: 'yqm-input yqm-mono',
-                          type: 'text',
-                          placeholder: '<VOICE_REFERENCE_ID>',
-                          value: v.referenceId,
-                          onChange: (e) => updateVoice(idx, 'referenceId', e.target.value),
-                        })),
-                      h('label', { className: 'yqm-field' },
-                        h('span', { className: 'yqm-label' }, '音量微调 (volumeDb)'),
-                        h('input', {
-                          className: 'yqm-input',
-                          type: 'number',
-                          min: '-12',
-                          max: '12',
-                          step: '0.5',
-                          value: String(v.volumeDb == null ? 0 : v.volumeDb),
-                          onChange: (e) => updateVoice(idx, 'volumeDb', e.target.value),
-                        }))),
-                    h('label', { className: 'yqm-field' },
-                      h('span', { className: 'yqm-label' }, '风格与适用场景描述 (style)'),
-                      h('input', {
-                        className: 'yqm-input',
-                        type: 'text',
-                        placeholder: '向 AI 说明此声线的语气特点与适用场景',
-                        value: v.style,
-                        onChange: (e) => updateVoice(idx, 'style', e.target.value),
-                      })));
-                })),
-
-          h('div', { className: 'yqm-subtitle' }, '发图限流、缓存上限与防抖门卫'),
-          h('div', { className: 'yqm-toggle-row' },
-            h('div', { className: 'yqm-grow' },
-              h('div', { className: 'yqm-label' }, '私聊发图与表情包不限速 (imageRatePrivateUnlimited)'),
-              h('div', { className: 'yqm-hint' }, '开启后私聊不受群发图间隔与小时配额限制')),
-            h(SwitchControl, {
-              checked: Boolean(getVal('imageRatePrivateUnlimited', true)),
-              onChange: (next) => setVal('imageRatePrivateUnlimited', next),
-            })),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '群发图最小间隔秒数 (imageRateGroupGapSec)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                value: String(getVal('imageRateGroupGapSec', 30)),
-                onChange: (e) => setVal('imageRateGroupGapSec', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '群每小时发图上限 (imageRateGroupMaxPerHour)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                value: String(getVal('imageRateGroupMaxPerHour', 10)),
-                onChange: (e) => setVal('imageRateGroupMaxPerHour', e.target.value),
-              }))),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '私聊语音缓存上限 (maxPrivateTtsCacheFiles)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '5',
-                max: '500',
-                value: String(getVal('maxPrivateTtsCacheFiles', 30)),
-                onChange: (e) => setVal('maxPrivateTtsCacheFiles', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '群聊语音缓存上限 (maxGroupTtsCacheFiles)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '5',
-                max: '500',
-                value: String(getVal('maxGroupTtsCacheFiles', 15)),
-                onChange: (e) => setVal('maxGroupTtsCacheFiles', e.target.value),
-              }))),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '私聊生图归档上限 (maxPrivateGeneratedImages)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '5',
-                max: '500',
-                value: String(getVal('maxPrivateGeneratedImages', 30)),
-                onChange: (e) => setVal('maxPrivateGeneratedImages', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '群聊生图归档上限 (maxGroupGeneratedImages)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '5',
-                max: '500',
-                value: String(getVal('maxGroupGeneratedImages', 15)),
-                onChange: (e) => setVal('maxGroupGeneratedImages', e.target.value),
-              }))),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '语音 _shared 兜底上限 (maxTtsCacheFiles)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                max: '5000',
-                value: String(getVal('maxTtsCacheFiles', 80)),
-                onChange: (e) => setVal('maxTtsCacheFiles', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '生图 _shared 兜底上限 (maxGeneratedImages)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                max: '5000',
-                value: String(getVal('maxGeneratedImages', 100)),
-                onChange: (e) => setVal('maxGeneratedImages', e.target.value),
-              }))),
-          h('div', { className: 'yqm-toggle-row' },
-            h('div', { className: 'yqm-grow' },
-              h('div', { className: 'yqm-label' }, '<system-reminder> 防抖门卫 (enableReminderDebounce)'),
-              h('div', { className: 'yqm-hint' }, '动态记忆完整快照 + 冷却节流，无变化或冷却期内跳过重复注入，保护 Prompt 缓存命中率')),
-            h(SwitchControl, {
-              checked: Boolean(getVal('enableReminderDebounce', true)),
-              onChange: (next) => setVal('enableReminderDebounce', next),
-            })),
-          h('div', { className: 'yqm-grid2' },
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '动态记忆刷新冷却轮数（0=每轮有变化即刷新） (reminderCooldownTurns)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '0',
-                max: '20',
-                value: String(getVal('reminderCooldownTurns', 3)),
-                onChange: (e) => setVal('reminderCooldownTurns', e.target.value),
-              })),
-            h('label', { className: 'yqm-field' },
-              h('span', { className: 'yqm-label' }, '强刷轮数间隔 (reminderRefreshTurns)'),
-              h('input', {
-                className: 'yqm-input',
-                type: 'number',
-                min: '1',
-                max: '200',
-                value: String(getVal('reminderRefreshTurns', 25)),
-                onChange: (e) => setVal('reminderRefreshTurns', e.target.value),
-              }))),
-
-          h('div', { className: 'yqm-row', style: { paddingTop: '8px', borderTop: '1px solid var(--yqm-border)' } },
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-primary',
-              disabled: busyKey === 'save-overrides' || !hasUnsaved,
-              onClick: handleSaveOverrides,
-            }, busyKey === 'save-overrides' ? '保存并刷新工具中...' : '保存设置并刷新工具描述'),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn',
-              disabled: !hasUnsaved,
-              onClick: () => { setDraft({}); setVoicesDraft(null); },
-            }, '放弃修改'))),
-
-        /* 5. Sticker Library Overview + One-Click healHashStickers() */
-        h('div', { className: 'yqm-card', 'data-section': 'stickers' },
-          h('div', { className: 'yqm-card-head' },
-            h('div', { className: 'yqm-title' },
-              h('span', null, '表情包库概览与跨盘自愈'),
-              missingCount > 0 || healableCount > 0
-                ? h('span', { className: 'yqm-badge yqm-badge-warn' },
-                    '存在缺失/待修复（缺失 ' + missingCount + ' · 可自愈 ' + healableCount + '）')
-                : h('span', { className: 'yqm-badge yqm-badge-ok' }, '路径完整')),
-            h('button', {
-              type: 'button',
-              className: 'yqm-btn yqm-btn-sm yqm-btn-primary',
-              disabled: busyKey === 'stickers-heal',
-              onClick: handleHealStickers,
-            }, busyKey === 'stickers-heal' ? '自愈中...' : '一键自愈 (healHashStickers)')),
-          h('div', { className: 'yqm-grid4' },
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '收藏总数'),
-              h('span', { className: 'yqm-kv-v' }, String((stickersData && stickersData.total) || 0))),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '文件存在'),
-              h('span', { className: 'yqm-kv-v' }, String((stickersData && stickersData.existing) || 0))),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '缺失/损坏路径'),
-              h('span', { className: 'yqm-kv-v' }, String(missingCount))),
-            h('div', { className: 'yqm-kv' },
-              h('span', { className: 'yqm-kv-k' }, '可自愈项'),
-              h('span', { className: 'yqm-kv-v' }, String(healableCount)))),
-          stickersData && stickersData.facesDir
-            ? h('p', { className: 'yqm-hint yqm-mono' }, '表情包目录：' + stickersData.facesDir)
-            : null,
-          h('form', { className: 'yqm-row', onSubmit: handleSearchStickers },
-            h('input', {
-              className: 'yqm-input yqm-grow',
-              type: 'text',
-              placeholder: '按名称或标签筛选已收藏表情包...',
-              value: stickerQuery,
-              onChange: (e) => setStickerQuery(e.target.value),
-            }),
-            h('button', {
-              type: 'submit',
-              className: 'yqm-btn yqm-btn-sm',
-              disabled: busyKey === 'stickers-search',
-            }, busyKey === 'stickers-search' ? '筛选中...' : '筛选')),
-          stickers.length === 0
-            ? h('p', { className: 'yqm-hint' }, '当前没有匹配的表情包条目。')
-            : h('div', { className: 'yqm-sticker-scroll' },
-                stickers.map((st, idx) => h('div', { key: (st.filename || st.name || '') + '-' + idx, className: 'yqm-item' },
-                  h('div', { className: 'yqm-card-head' },
-                    h('div', { className: 'yqm-row' },
-                      h('strong', null, st.name || st.filename || '未命名'),
-                      st.exists
-                        ? h('span', { className: 'yqm-badge yqm-badge-ok' }, '可用')
-                        : h('span', { className: 'yqm-badge yqm-badge-err' }, '路径缺失'),
-                      st.needsHeal
-                        ? h('span', { className: 'yqm-badge yqm-badge-warn' }, '待自愈')
-                        : null),
-                    st.at ? h('span', { className: 'yqm-hint' }, formatTime(st.at)) : null),
-                  st.summary ? h('div', { className: 'yqm-hint' }, String(st.summary)) : null,
-                  Array.isArray(st.tags) && st.tags.length > 0
-                    ? h('div', { className: 'yqm-row' },
-                        st.tags.map((tg, tIdx) => h('span', { key: String(tIdx), className: 'yqm-tag' }, String(tg))))
-                    : null,
-                  h('span', { className: 'yqm-hint yqm-mono' }, String(st.filename || st.path || '')))))));
+        h(StickySaveBar, {
+          dirtyCount,
+          saving: busyKey === 'save-overrides',
+          savingLabel: '保存并刷新工具中...',
+          saveLabel: '保存设置并刷新工具描述',
+          discardLabel: '放弃修改',
+          note: '保存后将自动刷新 AI 工具描述',
+          onSave: handleSaveOverrides,
+          onDiscard: () => { setDraft({}); setVoicesDraft(null); },
+        }));
     }
 
     const inject = ['slots'];
 
     function apply(ctx) {
-      if (typeof document !== 'undefined') {
-        const injectStyle = () => {
-          if (document.querySelector('style[data-plugin-css="' + PLUGIN_ID + '"]')) return () => {};
-          const style = document.createElement('style');
-          style.setAttribute('data-plugin', PLUGIN_ID);
-          style.setAttribute('data-plugin-css', PLUGIN_ID);
-          style.textContent = CSS;
-          document.head.appendChild(style);
-          return () => style.remove();
-        };
-        if (typeof ctx.effect === 'function') {
-          ctx.effect(injectStyle, PLUGIN_ID + ': styles');
-        } else {
-          injectStyle();
-        }
-      }
+      injectStyle(ctx, MEDIA_EXTRA_CSS);
 
       const slots = ctx.slots || (typeof ctx.get === 'function' ? ctx.get('slots') : undefined);
       if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {

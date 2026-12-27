@@ -340,8 +340,9 @@ test('yunxi-qq-media/client.js registers settings.section via slots and wraps vi
   assert.equal(eb.state.hasError, false);
 });
 
-test('yunxi-qq-media/client.js wires credential store, voice editor + reregisterTools, sticker heal and health check', async () => {
+test('yunxi-qq-media/client.js wires 4-Tab navigation, conditional Fish/Local TTS, independent labels, sticker filter/heal hierarchy, StickySaveBar, credential store and health check', async () => {
   const calls = [];
+  let stickersHealed = false;
   const mockFetch = async (url, opts = {}) => {
     const method = (opts.method || 'GET').toUpperCase();
     const parsedBody = opts.body ? JSON.parse(opts.body) : null;
@@ -424,6 +425,21 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
       });
     }
     if (method === 'GET' && url.startsWith('/api/yunxi-qq-media/stickers')) {
+      if (stickersHealed) {
+        return json({
+          ok: true,
+          indexPath: 'workspace/表情包收藏.json',
+          facesDir: 'workspace/表情包',
+          total: 2,
+          existing: 2,
+          missing: 0,
+          healable: 0,
+          stickers: [
+            { name: '开心点头', summary: '点头', tags: ['开心'], filename: 'happy.png', path: 'workspace/表情包/happy.png', exists: true, needsHeal: false, at: '2026-12-16T00:00:00Z' },
+            { name: '跨盘旧图', summary: '已修复', tags: ['旧'], filename: 'old.gif', path: 'workspace/表情包/old.gif', exists: true, needsHeal: false, at: '2026-12-15T00:00:00Z' },
+          ],
+        });
+      }
       return json({
         ok: true,
         indexPath: 'workspace/表情包收藏.json',
@@ -439,6 +455,7 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
       });
     }
     if (method === 'POST' && url === '/api/yunxi-qq-media/stickers/heal') {
+      stickersHealed = true;
       return json({ ok: true, healed: 1, hashHealed: 0, pathRepaired: 1, total: 2, missing: 0 });
     }
     if (method === 'POST' && url === '/api/yunxi-qq-media/health') {
@@ -487,6 +504,14 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   await flushMicrotasks();
   let tree = app.render();
 
+  const clickTab = (tabId) => {
+    const btn = findNodes(tree, (n) => n.type === 'button' && n.props['data-tab'] === tabId)[0];
+    assert.ok(btn, `Tab button '${tabId}' must exist`);
+    btn.props.onClick();
+    tree = app.render();
+    return tree;
+  };
+
   // Initial GETs strictly same-origin
   const initUrls = calls.map((c) => `${c.method} ${c.url}`);
   assert.ok(initUrls.includes('GET /api/yunxi-qq-media/overrides'));
@@ -497,12 +522,59 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
     assert.ok(c.url.startsWith('/api/yunxi-qq-media/'));
   }
 
-  // Verify masked credential and missing sticker warning rendered
-  let text = collectText(tree);
-  assert.match(text, /\*\*\*\*abcd/);
-  assert.match(text, /存在缺失\/待修复/);
+  // Verify 4 primary tabs rendered & StickySaveBar hidden when dirtyCount === 0
+  const navTabs = findNodes(tree, (n) => n.type === 'button' && n.props.role === 'tab');
+  assert.deepEqual(navTabs.map((t) => t.props['data-tab']), ['overview', 'tts', 'stickers', 'limits']);
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
 
-  // 1) Secure credential write via /credential (NEVER into /overrides!)
+  // --- Tab 1: Overview & Health Check (single unified health button, zero duplicates) ---
+  const healthBtns = findNodes(tree, (n) => n.type === 'button' && (n.props['data-action'] === 'health-check' || collectText(n).includes('立即检测') || collectText(n).includes('连通性体检')));
+  assert.equal(healthBtns.length, 1, 'Duplicate health-check buttons must be merged into a single entry');
+  assert.match(collectText(tree), /http:\/\/127\.0\.0\.1:8188/);
+  assert.match(collectText(tree), /Qwen\/Qwen3-TTS/);
+  await healthBtns[0].props.onClick();
+  await flushMicrotasks();
+  tree = app.render();
+  assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-media/health'));
+  assert.match(collectText(tree), /在线就绪/);
+  assert.match(collectText(tree), /3\.12\.14/);
+
+  // --- Tab 2: TTS & Voices (conditional Fish/Local + independent <label> fix + credential store) ---
+  clickTab('tts');
+  assert.match(collectText(tree), /\*\*\*\*abcd/);
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-tts-section'] === 'fish').length, 1);
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-tts-section'] === 'local').length, 0);
+
+  // Verify fishDefaultVoiceId has its own dedicated <label> with exactly 1 control
+  const defaultVoiceLabel = findNodes(tree, (n) => n.type === 'label' && collectText(n).includes('fishDefaultVoiceId'))[0];
+  assert.ok(defaultVoiceLabel, 'fishDefaultVoiceId must have its own <label>');
+  const controlsInVoiceLabel = findNodes(defaultVoiceLabel, (n) => n.type === 'input' || n.type === 'select' || n.type === 'textarea');
+  assert.equal(controlsInVoiceLabel.length, 1, 'fishDefaultVoiceId <label> must wrap strictly one input');
+  assert.doesNotMatch(collectText(defaultVoiceLabel), /localTtsTimeoutMs/);
+
+  // Switch ttsBackend -> local: Fish section collapses, Local section expands, localTtsTimeoutMs has its own <label>
+  const backendSelect = findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'ttsBackend')[0];
+  assert.ok(backendSelect);
+  backendSelect.props.onChange({ target: { value: 'local' } });
+  tree = app.render();
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-tts-section'] === 'local').length, 1);
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-tts-section'] === 'fish').length, 0);
+  const localTimeoutLabel = findNodes(tree, (n) => n.type === 'label' && collectText(n).includes('localTtsTimeoutMs'))[0];
+  assert.ok(localTimeoutLabel, 'localTtsTimeoutMs must have its own <label>');
+  const controlsInTimeoutLabel = findNodes(localTimeoutLabel, (n) => n.type === 'input' || n.type === 'select' || n.type === 'textarea');
+  assert.equal(controlsInTimeoutLabel.length, 1, 'localTtsTimeoutMs <label> must wrap strictly one input (focus bug fixed)');
+  assert.doesNotMatch(collectText(localTimeoutLabel), /fishDefaultVoiceId/);
+  // StickySaveBar shows 1 项未保存 when ttsBackend switched to local
+  let stickyBar = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  assert.ok(stickyBar);
+  assert.match(collectText(stickyBar), /1 项未保存/);
+
+  // Switch back to fish -> dirty count returns to 0 & StickySaveBar hides
+  findNodes(tree, (n) => n.type === 'select' && n.props['data-field'] === 'ttsBackend')[0].props.onChange({ target: { value: 'fish' } });
+  tree = app.render();
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
+
+  // Secure credential write via /credential (NEVER into /overrides!)
   const pwdInput = findNodes(tree, (n) => n.type === 'input' && n.props.type === 'password')[0];
   assert.ok(pwdInput);
   pwdInput.props.onChange({ target: { value: 'demo-secret-val' } });
@@ -515,7 +587,7 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   assert.ok(credSetCall);
   assert.deepEqual(credSetCall.body, { envName: 'FISH_AUDIO_API_KEY', value: 'demo-secret-val' });
 
-  // 2) Clear credential via credentials.unset
+  // Clear credential via credentials.unset
   tree = app.render();
   const clearCredBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('清除凭据'))[0];
   assert.ok(clearCredBtn);
@@ -525,8 +597,30 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   assert.ok(credClearCall);
   assert.deepEqual(credClearCall.body, { envName: 'FISH_AUDIO_API_KEY', clear: true });
 
-  // 3) Add voice + update reminderCooldownTurns + save overrides triggers reregisterTools confirmation and sends ZERO fishApiKey
+  // Add voice preset -> StickySaveBar count becomes 1
   tree = app.render();
+  const addVoiceBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新增音色'))[0];
+  assert.ok(addVoiceBtn);
+  addVoiceBtn.props.onClick();
+  tree = app.render();
+  const voiceNameInputs = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder === '例如：主声线');
+  assert.equal(voiceNameInputs.length, 2);
+  voiceNameInputs[1].props.onChange({ target: { value: '温柔声线' } });
+  tree = app.render();
+  const voiceRefInputs = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder === '<VOICE_REFERENCE_ID>');
+  voiceRefInputs[1].props.onChange({ target: { value: 'voice-ref-demo-2' } });
+  tree = app.render();
+  stickyBar = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  assert.ok(stickyBar);
+  assert.match(collectText(stickyBar), /1 项未保存/);
+
+  // --- Tab 4: Limits, Cache Quotas (<details> _shared) & Reminder Debounce ---
+  clickTab('limits');
+  const legacyDetails = findNodes(tree, (n) => n.type === 'details' && n.props['data-section'] === 'legacy-shared-quotas')[0];
+  assert.ok(legacyDetails, 'Legacy _shared quotas must be collapsed inside <details>');
+  assert.match(collectText(legacyDetails), /maxTtsCacheFiles/);
+  assert.match(collectText(legacyDetails), /maxGeneratedImages/);
+
   const cooldownLabel = findNodes(tree, (n) => n.type === 'label' && collectText(n).includes('reminderCooldownTurns'))[0];
   assert.ok(cooldownLabel, 'client.js must render reminderCooldownTurns control');
   const cooldownInput = findNodes(cooldownLabel, (n) => n.type === 'input' && n.props.type === 'number')[0];
@@ -534,19 +628,14 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   assert.equal(cooldownInput.props.value, '3');
   cooldownInput.props.onChange({ target: { value: '0' } });
   tree = app.render();
-  const addVoiceBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('新增音色'))[0];
-  assert.ok(addVoiceBtn);
-  addVoiceBtn.props.onClick();
-  tree = app.render();
-  const voiceNameInputs = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder === '例如：主声线');
-  const voiceRefInputs = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder === '<VOICE_REFERENCE_ID>');
-  assert.equal(voiceNameInputs.length, 2);
-  voiceNameInputs[1].props.onChange({ target: { value: '温柔声线' } });
-  tree = app.render();
-  const voiceRefInputs2 = findNodes(tree, (n) => n.type === 'input' && n.props.placeholder === '<VOICE_REFERENCE_ID>');
-  voiceRefInputs2[1].props.onChange({ target: { value: 'voice-ref-demo-2' } });
-  tree = app.render();
-  const saveOverridesBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('保存设置并刷新工具描述'))[0];
+
+  // StickySaveBar must now show exactly 2 项未保存 (fishVoices + reminderCooldownTurns)
+  stickyBar = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  assert.ok(stickyBar);
+  assert.match(collectText(stickyBar), /2 项未保存/);
+
+  // Save via StickySaveBar -> triggers reregisterTools confirmation, sends ZERO fishApiKey, and hides StickySaveBar
+  const saveOverridesBtn = findNodes(stickyBar, (n) => n.type === 'button' && collectText(n).includes('保存设置并刷新工具描述'))[0];
   assert.ok(saveOverridesBtn);
   await saveOverridesBtn.props.onClick();
   await flushMicrotasks();
@@ -558,23 +647,52 @@ test('yunxi-qq-media/client.js wires credential store, voice editor + reregister
   assert.equal(ovSaveCall.body.fishVoices.length, 2);
   assert.equal(ovSaveCall.body.fishVoices[1].referenceId, 'voice-ref-demo-2');
   assert.match(collectText(tree), /reregisterTools/);
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
 
-  // 4) One-click healHashStickers()
-  const healBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('healHashStickers'))[0];
+  // Verify Discard button in StickySaveBar clears unsaved draft
+  const gapLabel = findNodes(tree, (n) => n.type === 'label' && collectText(n).includes('imageRateGroupGapSec'))[0];
+  findNodes(gapLabel, (n) => n.type === 'input')[0].props.onChange({ target: { value: '45' } });
+  tree = app.render();
+  stickyBar = findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar')[0];
+  assert.match(collectText(stickyBar), /1 项未保存/);
+  const discardBtn = findNodes(stickyBar, (n) => n.type === 'button' && collectText(n).includes('放弃修改'))[0];
+  assert.ok(discardBtn);
+  discardBtn.props.onClick();
+  tree = app.render();
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-section'] === 'sticky-save-bar').length, 0);
+
+  // --- Tab 3: Stickers (filter pills + heal button visual hierarchy before/after heal) ---
+  clickTab('stickers');
+  assert.match(collectText(tree), /存在缺失\/待修复/);
+  let healBtn = findNodes(tree, (n) => n.type === 'button' && n.props['data-action'] === 'stickers-heal')[0];
   assert.ok(healBtn);
+  assert.match(healBtn.props.className, /\byqm-btn-primary\b/, 'Heal button must be primary when missing/healable > 0');
+
+  // Filter pills: 全部 (2) vs 仅看异常 (1)
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-sticker-item']).length, 2);
+  const abnormalPill = findNodes(tree, (n) => n.type === 'button' && n.props['data-sticker-filter'] === 'abnormal')[0];
+  assert.ok(abnormalPill);
+  abnormalPill.props.onClick();
+  tree = app.render();
+  const filteredItems = findNodes(tree, (n) => n.props && n.props['data-sticker-item']);
+  assert.equal(filteredItems.length, 1);
+  assert.match(collectText(filteredItems[0]), /跨盘旧图/);
+
+  const allPill = findNodes(tree, (n) => n.type === 'button' && n.props['data-sticker-filter'] === 'all')[0];
+  allPill.props.onClick();
+  tree = app.render();
+  assert.equal(findNodes(tree, (n) => n.props && n.props['data-sticker-item']).length, 2);
+
+  // One-click healHashStickers() -> transitions to healthy state & downgrades heal button to secondary
+  healBtn = findNodes(tree, (n) => n.type === 'button' && n.props['data-action'] === 'stickers-heal')[0];
   await healBtn.props.onClick();
   await flushMicrotasks();
-  assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-media/stickers/heal'));
-
-  // 5) On-demand connectivity health check (ComfyUI + PixAI Tagger)
-  const healthBtn = findNodes(tree, (n) => n.type === 'button' && collectText(n).includes('立即检测'))[0];
-  assert.ok(healthBtn);
-  await healthBtn.props.onClick();
-  await flushMicrotasks();
   tree = app.render();
-  assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-media/health'));
-  assert.match(collectText(tree), /在线就绪/);
-  assert.match(collectText(tree), /3\.12\.14/);
+  assert.ok(calls.some((c) => c.method === 'POST' && c.url === '/api/yunxi-qq-media/stickers/heal'));
+  assert.match(collectText(tree), /路径完整/);
+  const healedBtn = findNodes(tree, (n) => n.type === 'button' && n.props['data-action'] === 'stickers-heal')[0];
+  assert.ok(healedBtn);
+  assert.doesNotMatch(healedBtn.props.className, /\byqm-btn-primary\b/, 'Heal button must downgrade to secondary when library is healthy');
 
   app.unmount();
 });
