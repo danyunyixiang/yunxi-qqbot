@@ -63,6 +63,15 @@ if (-not $SkipLoaderSelfTest) {
     }
 }
 
+if (-not $Plugin) {
+    $repoContractsTest = Join-Path (Join-Path $ScriptDir 'lib') 'repo-contracts.test.mjs'
+    if (Test-Path -LiteralPath $repoContractsTest) {
+        if (-not $Filter -or ($repoContractsTest -like "*$Filter*")) {
+            [void]$testFiles.Add($repoContractsTest)
+        }
+    }
+}
+
 $pluginsRoot = Join-Path $RepoRoot 'plugins'
 if (Test-Path -LiteralPath $pluginsRoot) {
     $pluginDirs = Get-ChildItem -LiteralPath $pluginsRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name
